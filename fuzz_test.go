@@ -131,7 +131,7 @@ var (
 		`<office:body><office:text><table:table><table:table-row table:number-rows-repeated="5"><table:table-cell table:number-columns-spanned="2"><text:p>x</text:p></table:table-cell></table:table-row></table:table></office:text></office:body>`,
 		`<office:body><office:text><text:tracked-changes><text:changed-region text:id="c"><text:deletion><text:p>g</text:p></text:deletion></text:changed-region></text:tracked-changes>` +
 			`<text:p>a<text:change text:change-id="c"/><text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>n</text:p></text:note-body></text:note><office:annotation><text:p>c</text:p></office:annotation></text:p></office:text></office:body>`,
-		`<office:body><office:text><text:p><draw:frame><draw:text-box><text:p>b</text:p></draw:text-box><draw:image xlink:href="P/x.png"/><svg:desc>d</svg:desc></draw:frame>` +
+		`<office:body><office:text><text:p><draw:frame><draw:text-box><text:p>b</text:p></draw:text-box><draw:image xlink:href="P/x.png"/><svg:title>t</svg:title><svg:desc>d</svg:desc></draw:frame>` +
 			`<text:drop-down><text:label text:value="a"/>a</text:drop-down><text:s text:c="9"/></text:p><text:user-field-decls><text:user-field-decl text:name="a" office:string-value="b"/></text:user-field-decls></office:text></office:body>`,
 	}
 	// Nesting past the scanner's bound (512 elements) and the reader's
