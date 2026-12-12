@@ -13,6 +13,7 @@ import (
 	_ "image/png"
 	"io"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -317,7 +318,10 @@ func (r *reader) groupInOrder(c ctxt, dst *[]gofastcore.Block) {
 }
 
 // frame reads draw:frame: a text box, a table, a picture, an embedded
-// object.
+// object. The picture's alternative text is the frame's description
+// (svg:desc), else its title (svg:title): the text of the picture's
+// block, or, where Options.Images asks for no pictures, a note of type
+// attribute in the picture's place, named svg:desc or svg:title.
 func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 	s := &r.s
 	var title, desc string
@@ -360,6 +364,8 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 				img = &b
 				imgAt = len(*dst)
 				tmp = tmp[1:]
+			} else if r.opts.Images == gofastcore.ImagesNone {
+				imgAt = len(*dst) // where its alternative text is kept
 			}
 			*dst = append(*dst, tmp...) // the text on the picture
 		case space == ns.Draw && (local == "object" || local == "object-ole"):
@@ -408,18 +414,37 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 			s.Skip()
 		}
 	}
-	if img == nil {
+	if img == nil && imgAt < 0 {
 		return
 	}
 	if replaced {
 		// The picture is the object's or table's drawing of itself
 		// (LibreOffice's TablePreview), given already.
-		r.budget.Return(cost(img))
+		if img != nil {
+			r.budget.Return(cost(img))
+		}
 		return
 	}
-	alt := desc
+	alt, name := desc, "svg:desc"
 	if alt == "" {
-		alt = title
+		alt, name = title, "svg:title"
+	}
+	if img == nil {
+		// Options.Images asks for no pictures: the alternative text the
+		// picture's block would have had is kept, as a note of type
+		// attribute where the picture stood, before what its text box or
+		// caption held, named as the file names it. As every attribute
+		// note, it has no display reason.
+		if alt == "" {
+			return
+		}
+		var note []gofastcore.Block
+		if !r.emit(&note, gofastcore.Block{Kind: gofastcore.KindNote, Text: alt,
+			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: name}}) {
+			return
+		}
+		*dst = slices.Insert(*dst, imgAt, note[0])
+		return
 	}
 	if alt != "" {
 		if !r.budget.Take(len(alt)) {
@@ -556,7 +581,8 @@ func (r *reader) plain(b []byte) string {
 // then the blocks of the text the element holds (text written on the
 // picture: draw:image may hold text:p and text:list), read in the
 // context c of the frame it is in; that text is given whatever
-// Options.Images says. It reports whether the picture's block was given.
+// Options.Images says. It reports whether the picture's block was given:
+// with ImagesNone it is not, and frame keeps the alternative text.
 func (r *reader) imageAt(c ctxt, alt string, dst *[]gofastcore.Block) bool {
 	s := &r.s
 	href := r.attr(ns.XLink, "href")
