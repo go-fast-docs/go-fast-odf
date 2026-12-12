@@ -61,3 +61,73 @@ func TestSheetCellStatedSpace(t *testing.T) {
 		}
 	}
 }
+
+// A sheet cell's empty paragraphs are empty lines of its text (core's
+// blocktext.Lines with KeepEnds, CORE-R4): the cell holds them, between
+// two lines and at the ends. One empty paragraph alone is an empty
+// cell. An empty paragraph in the "Horizontal Line" style and an empty
+// heading are empty lines too. A list in a cell and a table of a text
+// document keep the rule for blocks: an empty paragraph is no line.
+func TestSheetCellEmptyParagraphs(t *testing.T) {
+	p := func(s string) string { return `<text:p>` + s + `</text:p>` }
+	tc := func(ps ...string) string {
+		return `<table:table-cell office:value-type="string">` + strings.Join(ps, "") + `</table:table-cell>`
+	}
+	gone := `<text:p><text:hidden-paragraph text:condition="ooow:x" text:is-hidden="true"/></text:p>`
+	auto := `<style:style style:name="Horizontal_20_Line" style:display-name="Horizontal Line" style:family="paragraph"/>`
+	rule := `<text:p text:style-name="Horizontal_20_Line"/>`
+	item := func(s string) string { return `<text:list-item>` + s + `</text:list-item>` }
+	body := `<office:spreadsheet><table:table table:name="Lines">` +
+		`<table:table-row>` + tc(p("a"), `<text:p/>`, p("b")) + tc(`<text:p/>`, p("x")) + tc(p("x"), p("")) +
+		tc(`<text:p/>`) + tc(`<text:p/>`, `<text:p/>`) + tc(p("a"), p(""), p(""), p("b")) + `</table:table-row>` +
+		`<table:table-row>` + tc(p("a"), gone, p("b")) + tc(p("a"), rule, p("b")) +
+		tc(`<text:list>`+item(p("one"))+item(`<text:p/>`)+item(p("three"))+`</text:list>`) +
+		tc(p("a"), `<text:h/>`, p("b")) + tc(gone) + tc(p(`<text:s/>`), `<text:p/>`) + `</table:table-row>` +
+		`</table:table></office:spreadsheet>`
+	doc := extract(t, bodyDoc(t, sheetMIME, auto, body), nil)
+	var table *gofastcore.Table
+	var block *gofastcore.Block
+	for i := range doc.Parts[0].Blocks {
+		if b := &doc.Parts[0].Blocks[i]; b.Table != nil {
+			table, block = b.Table, b
+		}
+	}
+	if table == nil {
+		t.Fatalf("no table: %+v", doc.Parts[0].Blocks)
+	}
+	want := [][]string{
+		{"a\n\nb", "\nx", "x\n", "", "\n", "a\n\n\nb"},
+		{"a\n\nb", "a\n\nb", "one\nthree", "a\n\nb", "", " \n"},
+	}
+	if !reflect.DeepEqual(table.Rows, want) {
+		t.Errorf("cells:\n%q\nwant\n%q", table.Rows, want)
+	}
+	// What hides an empty paragraph is the cell's reason, as it is for a
+	// paragraph with text: a cell has one set of reasons.
+	wantDisplay := []gofastcore.DisplayCells{
+		{Row: 1, Col: 0, RowSpan: 1, ColSpan: 1, Display: gofastcore.DisplayHidden},
+	}
+	if !reflect.DeepEqual(table.Display, wantDisplay) || block.Display != gofastcore.DisplayHidden {
+		t.Errorf("display %+v, block %v, want %+v", table.Display, block.Display, wantDisplay)
+	}
+
+	// A table of a text document: blocks, where an empty paragraph is
+	// none.
+	ttc := func(ps ...string) string {
+		return `<table:table-cell>` + strings.Join(ps, "") + `</table:table-cell>`
+	}
+	text := extract(t, bodyDoc(t, textMIME, "", `<office:text><table:table table:name="T"><table:table-row>`+
+		ttc(p("a"), `<text:p/>`, p("b"))+ttc(`<text:p/>`, p("x"))+`</table:table-row></table:table></office:text>`), nil)
+	found := false
+	for _, b := range text.Parts[0].Blocks {
+		if b.Table != nil {
+			found = true
+			if !reflect.DeepEqual(b.Table.Rows, [][]string{{"a\nb", "x"}}) {
+				t.Errorf("text table %q", b.Table.Rows)
+			}
+		}
+	}
+	if !found {
+		t.Error("no table in the text document")
+	}
+}

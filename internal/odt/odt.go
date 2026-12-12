@@ -96,8 +96,9 @@ type ctxt struct {
 	// cell says that the paragraphs are a spreadsheet cell's: the white
 	// space that text:s, text:tab and text:line-break state at the ends
 	// of a paragraph is kept, as it is the cell's text (core's
-	// blocktext.Builder.KeepStated). A table or a drawing inside does not
-	// take it: its paragraphs are blocks.
+	// blocktext.Builder.KeepStated), and an empty paragraph is an empty
+	// line of it (blocktext.Lines.KeepEnds). A table or a drawing inside
+	// does not take it: its paragraphs are blocks.
 	cell bool
 }
 
@@ -937,10 +938,14 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 			styleKind(&b, k)
 		}
 	}
-	if !heading {
+	// An empty paragraph of a spreadsheet cell is an empty line of the
+	// cell's text (flatten).
+	emptyLine := c.cell && b.Text == ""
+	if !heading && !emptyLine {
 		r.thematicBreak(ps, b.Text == "" && len(p.after) == 0, dst)
 	}
-	if b.Text != "" {
+	switch {
+	case b.Text != "":
 		if !r.emit(dst, b) {
 			return
 		}
@@ -948,6 +953,12 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 			cuts++
 		}
 		r.lost(capLabel, cuts)
+	case emptyLine:
+		// A block with no text, which only flatten reads. It carries
+		// what hides the paragraph, as a line with text does.
+		if !r.emit(dst, gofastcore.Block{Kind: gofastcore.KindParagraph, Display: c.hidden | p.hidden, Loc: b.Loc}) {
+			return
+		}
 	}
 	// The drawings anchored in the paragraph are hidden by what hides
 	// it: its section, a hidden-paragraph field. Stored data among their

@@ -46,6 +46,23 @@ func fuzzExtract(t *testing.T, data []byte, opts *gofastcore.Options) {
 	if err := doc.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
+	if opts.Images != gofastcore.ImagesNone {
+		// With no pictures asked for, a picture's alternative text is
+		// kept as a note in its place: another way through the frames.
+		o := *opts
+		o.Images = gofastcore.ImagesNone
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		none, err := e.Extract(ctx, bytes.NewReader(data), int64(len(data)), &o)
+		if ctx.Err() != nil {
+			t.Fatalf("with no pictures, took more than 10s")
+		}
+		if err == nil {
+			if err := none.Validate(); err != nil {
+				t.Fatalf("with no pictures, Validate: %v", err)
+			}
+		}
+	}
 	// A flat file's places are in it, naming no stream.
 	if bytes.HasPrefix(data, []byte("<office:document")) {
 		for _, p := range doc.Parts {
@@ -208,6 +225,9 @@ var (
 			`<table:table-row table:number-rows-repeated="3"><table:table-cell table:number-columns-repeated="2" table:content-validation-name="v"><text:p>x</text:p></table:table-cell>` +
 			`<table:table-cell office:value-type="time" office:time-value="PT1H2M3S" table:formula="of:=A1" table:number-rows-spanned="2" table:number-columns-spanned="2"><text:p>t</text:p><office:annotation><text:p>c</text:p></office:annotation></table:table-cell><table:covered-table-cell/></table:table-row>` +
 			`</table:table><table:named-expressions><table:named-range table:name="n" table:cell-range-address="$S.$A$1"/></table:named-expressions></office:spreadsheet></office:body>`,
+		// A cell with empty paragraphs, which are empty lines of its text.
+		`<office:body><office:spreadsheet><table:table table:name="S"><table:table-row><table:table-cell><text:p/><text:p>a</text:p><text:p/><text:p>b<text:hidden-paragraph text:is-hidden="true"/></text:p><text:p/></table:table-cell>` +
+			`<table:table-cell><text:p/><text:p><text:hidden-paragraph text:is-hidden="true"/></text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body>`,
 	}
 	slideSeeds = []string{
 		`<office:automatic-styles><style:style style:name="d" style:family="drawing-page"><style:drawing-page-properties presentation:visibility="hidden"/></style:style></office:automatic-styles>` +
