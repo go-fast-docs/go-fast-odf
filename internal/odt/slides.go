@@ -254,6 +254,8 @@ type slideUse struct {
 	notesOff         [style.NumHF]bool // which of them the notes page's style switches off
 	ownHF            [style.NumHF]bool // the notes page has its own header or footer
 	notes            bool              // it has a notes page (presentation:notes)
+	pics             int               // the pictures of the slide itself (reader.pics)
+	what             string            // "slide" or "page", for part.no_text
 }
 
 // slide reads draw:page: a slide, or a drawing's page.
@@ -369,6 +371,7 @@ func (r *reader) slide(n int) (gofastcore.Part, slideUse) {
 	if part.Name == "" {
 		part.Name = r.name(name)
 	}
+	use.pics, use.what = r.pics, what
 	r.finish(&part, what)
 	return part, use
 }
@@ -523,6 +526,9 @@ type masterPage struct {
 	// stores them, as go-fast-ooxml gives a notes master's, after each
 	// notes page.
 	placeholders, notesPlaceholders []placeholder
+	// pics is the number of pictures among its own content, whatever
+	// Options.Images says (reader.pics).
+	pics int
 }
 
 // placeholder is a block of a placeholder of a master page, the field
@@ -766,6 +772,21 @@ func (r *reader) addMasters(parts []gofastcore.Part, uses []slideUse, noSlide *g
 		}
 		parts[i].Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, msg)
 	}
+	// What a slide with no text holds is said again now that it has its
+	// master's content: pictures alone (part.image_only), its own or its
+	// master's, or nothing (part.no_text).
+	for i, u := range uses {
+		m := masters[u.master]
+		if m == nil || !u.read || i >= len(parts) {
+			continue
+		}
+		p := &parts[i]
+		p.Warnings = slices.DeleteFunc(p.Warnings, func(w gofastcore.Warning) bool {
+			return w.Code == gofastcore.WarnPartNoText || w.Code == gofastcore.WarnPartImageOnly
+		})
+		tellEmpty(p, u.what, u.pics+m.pics, len(r.heldHits[p.Number]) > 0)
+		p.Finish()
+	}
 	// A master no slide was given: what was lost of it goes on the
 	// document. The names are sorted so that the order does not vary.
 	names := slices.Sorted(maps.Keys(lostIn))
@@ -975,7 +996,9 @@ func (r *reader) slideMasters(part *gofastcore.Part, want map[string]int, unused
 			// a picture) stays with the document.
 			outer := r.hits
 			r.hits = nil
+			r.pics = 0
 			out[name] = r.masterItems(name)
+			out[name].pics, r.pics = r.pics, 0
 			for _, hit := range r.hits {
 				if caps[hit.id].once {
 					outer = mergeHits(outer, []capHit{hit})
@@ -1010,6 +1033,7 @@ func (r *reader) storedMaster(name string) {
 	r.storing = true
 	m := r.masterItems(name)
 	r.storing = false
+	r.pics = 0 // the stored part says of itself what it holds
 	blocks := m.own
 	for _, ph := range m.notesPlaceholders {
 		if ph.field < 0 {

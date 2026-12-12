@@ -420,7 +420,11 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 	}
 	if replaced {
 		// The picture is the object's or table's drawing of itself
-		// (LibreOffice's TablePreview), given already.
+		// (LibreOffice's TablePreview), given already: not a picture of
+		// the part (part.image_only).
+		if imgSeen {
+			r.pics--
+		}
 		if img != nil {
 			r.budget.Return(cost(img))
 		}
@@ -611,6 +615,7 @@ func (r *reader) imageAt(c ctxt, alt string, dst *[]gofastcore.Block) bool {
 			s.Skip()
 		}
 	}
+	r.pics++ // a picture of the part, given or not
 	if r.opts.Images == gofastcore.ImagesNone {
 		*dst = append(*dst, text...)
 		return false
