@@ -321,7 +321,8 @@ func (r *reader) groupInOrder(c ctxt, dst *[]gofastcore.Block) {
 // object. The picture's alternative text is the frame's description
 // (svg:desc), else its title (svg:title): the text of the picture's
 // block, or, where Options.Images asks for no pictures, a note of type
-// attribute in the picture's place, named svg:desc or svg:title.
+// attribute in the picture's place, named svg:desc or svg:title, with
+// the display reasons the picture's block would have.
 func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 	s := &r.s
 	var title, desc string
@@ -433,14 +434,18 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 		// Options.Images asks for no pictures: the alternative text the
 		// picture's block would have had is kept, as a note of type
 		// attribute where the picture stood, before what its text box or
-		// caption held, named as the file names it. As every attribute
-		// note, it has no display reason.
+		// caption held, named as the file names it. It carries the
+		// display reasons the picture's block would have carried (a
+		// frame not displayed, a hidden layer or section), unlike the
+		// other attribute notes, and nothing else of the picture.
 		if alt == "" {
 			return
 		}
+		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: alt,
+			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: name}}
+		whole(&b, c.hidden)
 		var note []gofastcore.Block
-		if !r.emit(&note, gofastcore.Block{Kind: gofastcore.KindNote, Text: alt,
-			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: name}}) {
+		if !r.emit(&note, b) {
 			return
 		}
 		*dst = slices.Insert(*dst, imgAt, note[0])

@@ -13,7 +13,9 @@ import (
 // location, named as the file names the text: svg:desc, else svg:title,
 // the one the picture's block has with images on. A picture with no
 // alternative text gives no note, nor one whose frame's table or object
-// stands for it. As every attribute note, the note has no display reason.
+// stands for it. The note carries the display reasons the picture's
+// block carries with images on (a frame not displayed, a hidden section,
+// a paragraph a field hides), and nothing else of the picture.
 // With images on nothing changes: the picture's block has the text.
 func TestAltTextKeptWithoutImages(t *testing.T) {
 	frame := func(attrs, inner string) string {
@@ -27,6 +29,8 @@ func TestAltTextKeptWithoutImages(t *testing.T) {
 		`<text:p>Text on it<draw:frame draw:name="F6"><draw:image xlink:href="Pictures/a.png"><text:p>ABC</text:p></draw:image>` +
 		`<draw:image xlink:href="Pictures/b.png"/><svg:desc>Drawn letters</svg:desc></draw:frame></text:p>` +
 		`<text:p>Not displayed` + frame(`draw:name="F7" draw:display="none"`, `<svg:desc>Unseen</svg:desc>`) + `</text:p>` +
+		`<text:section text:name="S" text:display="none"><text:p>In a hidden section` + frame(`draw:name="F9"`, `<svg:title>In hiding</svg:title>`) + `</text:p></text:section>` +
+		`<text:p>Hidden by a field<text:hidden-paragraph text:condition="ooow:x" text:is-hidden="true"/>` + frame(`draw:name="F10"`, `<svg:desc>With its paragraph</svg:desc>`) + `</text:p>` +
 		`<text:p>Table<draw:frame draw:name="F8"><table:table><table:table-row><table:table-cell><text:p>cell</text:p></table:table-cell></table:table-row></table:table>` +
 		`<draw:image xlink:href="Pictures/a.png"/><svg:desc>Its preview</svg:desc></draw:frame></text:p>`
 	data := textDoc(t, "", body, member{name: "Pictures/a.png", data: "png"}, member{name: "Pictures/b.png", data: "png"})
@@ -48,6 +52,10 @@ image Drawn letters
 paragraph ABC
 paragraph Not displayed
 image{hidden} Unseen
+paragraph{hidden} In a hidden section
+image{hidden} In hiding
+paragraph{hidden} Hidden by a field
+image{hidden} With its paragraph
 paragraph Table
 table |cell`)
 	for _, b := range on {
@@ -70,16 +78,24 @@ paragraph Text on it
 note Drawn letters
 paragraph ABC
 paragraph Not displayed
-note Unseen
+note{hidden} Unseen
+paragraph{hidden} In a hidden section
+note{hidden} In hiding
+paragraph{hidden} Hidden by a field
+note{hidden} With its paragraph
 paragraph Table
 table |cell`)
-	// Each note: its type, the name of the text, no display reason, and
-	// the location the picture's block has with images on.
-	want := map[string]string{"Company logo": "svg:desc", "A title": "svg:title", "Kept": "svg:title", "Drawn letters": "svg:desc", "Unseen": "svg:desc"}
+	// Each note: its type and the name of the text, and nothing else in
+	// Attrs; the display reasons and the location the picture's block
+	// has with images on.
+	want := map[string]string{"Company logo": "svg:desc", "A title": "svg:title", "Kept": "svg:title", "Drawn letters": "svg:desc",
+		"Unseen": "svg:desc", "In hiding": "svg:title", "With its paragraph": "svg:desc"}
 	images := map[string]gofastcore.Location{}
+	shown := map[string]gofastcore.Display{}
 	for _, b := range on {
 		if b.Kind == gofastcore.KindImage && b.Text != "" {
 			images[b.Text] = b.Loc
+			shown[b.Text] = b.Display
 		}
 	}
 	seen := 0
@@ -94,8 +110,8 @@ table |cell`)
 		if got := (map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, "attribute": want[b.Text]}); !reflect.DeepEqual(b.Attrs, got) {
 			t.Errorf("note %q: attrs %v, want %v", b.Text, b.Attrs, got)
 		}
-		if b.Display != 0 || len(b.Spans) != 0 {
-			t.Errorf("note %q: display %v, spans %v", b.Text, b.Display, b.Spans)
+		if b.Display != shown[b.Text] || len(b.Spans) != 0 || b.Image != nil {
+			t.Errorf("note %q: display %v, its picture's %v; spans %v, image %v", b.Text, b.Display, shown[b.Text], b.Spans, b.Image)
 		}
 		if loc, ok := images[b.Text]; !ok || b.Loc != loc || loc.Length == 0 {
 			t.Errorf("note %q at %+v, its picture at %+v", b.Text, b.Loc, loc)
