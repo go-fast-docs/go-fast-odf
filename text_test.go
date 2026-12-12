@@ -210,10 +210,13 @@ image`)
 	if !hasWarning(doc, gofastcore.WarnInputExternalReference) {
 		t.Error("linked picture not reported")
 	}
+	// No picture, and the alternative text of the one that has it.
 	none := extract(t, data, &gofastcore.Options{Images: gofastcore.ImagesNone})
-	if n := len(body(t, none)); n != 3 {
-		t.Errorf("ImagesNone: %d blocks", n)
-	}
+	check(t, body(t, none), `
+paragraph In section
+paragraph Before after
+paragraph Boxed
+note Company logo`)
 }
 
 func TestNotesCommentsChanges(t *testing.T) {

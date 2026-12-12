@@ -181,7 +181,8 @@ func TestEmbeddedDrawing(t *testing.T) {
 // TestTextOnPicture: the text a picture holds (draw:image with text:p or
 // text:list, as LibreOffice writes text typed on a picture) is read after
 // the picture's block, in the frame's place and with the frame's display
-// reasons, and with ImagesNone as well; the other forms of the same
+// reasons, and with ImagesNone as well, where the picture's alternative
+// text is a note in the picture's place; the other forms of the same
 // picture are not read again.
 func TestTextOnPicture(t *testing.T) {
 	styles := stylesXML(``, ``, `<draw:layer-set><draw:layer draw:name="layout"/><draw:layer draw:name="secret" draw:display="none"/></draw:layer-set>`)
@@ -205,6 +206,7 @@ paragraph{hidden} Draft
 paragraph Below`)
 	check(t, extract(t, data, &gofastcore.Options{Images: gofastcore.ImagesNone}).Parts[0].Blocks, `
 paragraph Above
+note Logo
 paragraph ABC
 list_item1 SVG With Text
 paragraph{hidden} Draft
@@ -307,6 +309,7 @@ note Garden`)
 	}
 	check(t, body(t, extract(t, data, &gofastcore.Options{Images: gofastcore.ImagesNone})), `
 paragraph Plan
+note Site plan
 note North door
 note Entrance from the car park
 note Lobby

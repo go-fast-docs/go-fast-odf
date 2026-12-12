@@ -29,7 +29,11 @@ type deletion struct {
 // as: a table cell's text is all it has, and a break inside a comment,
 // a speaker's note or a tracked deletion is not a break in the document.
 // cell says the blocks are a spreadsheet cell's, read with ctxt.cell: the
-// white space their lines keep at the ends of the text is kept.
+// white space their lines keep at the ends of the text is kept, and so
+// are the cell's empty paragraphs, which paragraph gives as blocks with
+// no text, each an empty line (core's Lines.KeepEnds): paragraphs "a",
+// an empty one and "b" are "a\n\nb". Elsewhere an empty paragraph is no
+// block and no line.
 func (r *reader) flatten(blocks []gofastcore.Block, keepBreaks, cell bool) (text string, spans []gofastcore.Span, all gofastcore.Display, rest []gofastcore.Block) {
 	if len(blocks) == 1 {
 		// One paragraph with no label and no reasons of its own (most
@@ -53,6 +57,12 @@ func (r *reader) flatten(blocks []gofastcore.Block, keepBreaks, cell bool) (text
 		case b.Image != nil, apart(b),
 			b.Kind == gofastcore.KindThematicBreak && keepBreaks:
 			rest = append(rest, *b)
+		case b.Kind == gofastcore.KindThematicBreak:
+			// Dropped, and not an empty line of a cell: a cell's own
+			// paragraphs give no break, so this one stood in a list or
+			// a text box in the cell, whose empty paragraphs are not
+			// lines.
+			r.budget.Return(cost(b))
 		default:
 			r.budget.Return(cost(b))
 			lines.Add(b.Marker, b.Text, b.Spans, b.DisplayWhole())
