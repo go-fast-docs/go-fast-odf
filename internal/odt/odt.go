@@ -181,7 +181,12 @@ type reader struct {
 	// Options.Images says, for part.image_only (tellEmpty). A picture
 	// that is the drawing of a table or object given in its place is not
 	// counted, nor are the pictures of speaker notes, which are not read.
-	pics        int
+	pics int
+	// storedPics counts the pictures of the stored part: those of the
+	// master pages no slide uses (storedMaster).
+	storedPics int
+	// marked is set once a note is marked ofPicture.
+	marked      bool
 	unreadNamed []UnreadPicture
 
 	external    Refs
@@ -302,16 +307,29 @@ func Read(ctx context.Context, pkg *odpkg.Package, set *style.Set, opts *gofastc
 	r.lost(capAddress, cfg.Lost.Addresses)
 	r.sayLost(nil, &res.Warnings)
 	res.Children = r.children
-	if len(r.userVars) > 0 {
+	if len(r.userVars) > 0 || r.storedPics > 0 {
 		// What the file keeps and shows nowhere, with no reason: it is
 		// where it came from that this part records.
 		st := &gofastcore.Part{Kind: gofastcore.PartStored, Number: len(res.Parts) + 1, Blocks: r.userVars}
-		// Pictures alone (a master page's no slide uses) are image_only.
-		if !slices.ContainsFunc(st.Blocks, func(b gofastcore.Block) bool { return b.Kind != gofastcore.KindImage }) {
+		// Pictures alone (a master page's no slide uses) are image_only,
+		// as tellEmpty decides it of the other parts: with every
+		// Options.Images, so that with ImagesNone the part is there to
+		// say it even where the pictures left no note.
+		if r.storedPics > 0 && !slices.ContainsFunc(st.Blocks, func(b gofastcore.Block) bool {
+			return b.Kind != gofastcore.KindImage && !pictureNote(&b)
+		}) {
 			st.Warn(gofastcore.SeverityWarning, gofastcore.WarnPartImageOnly, "")
 		}
 		st.Finish()
 		res.Stored = st
+	}
+	if r.marked {
+		for i := range res.Parts {
+			unmark(res.Parts[i].Blocks)
+		}
+		if res.Stored != nil {
+			unmark(res.Stored.Blocks)
+		}
 	}
 	res.Active = r.acts
 	res.External = r.external
@@ -463,18 +481,25 @@ func (r *reader) finish(part *gofastcore.Part, what string) {
 }
 
 // tellEmpty says of a part with no text what core asks: part.image_only
-// (warning) where it holds pictures, pics of them, whatever
-// Options.Images says, and part.no_text (info: nothing is missing from
-// the output) where it holds nothing. A part has text when it has a block
-// that is not a picture, or a picture with alternative text, as
-// go-fast-html decides it: with ImagesNone a part whose pictures left
-// notes of their alternative text has text. Neither is said of a part
-// that bounds cut (limit.exceeded, or held: what was lost is said later)
-// or that failed, where text may be missing; part.no_text, as before,
-// only of a part with no other warning.
+// (warning) where it holds pictures alone, pics of them, and part.no_text
+// (info: nothing is missing from the output) where it holds nothing. A
+// picture's alternative text is the picture's, not text of the part, as
+// core's README has it and as go-fast-ooxml and go-fast-msbin decide it:
+// a part of pictures alone has part.image_only whether they have
+// alternative text or not, and the same with every Options.Images. A
+// part holds pictures alone when it has a picture (pics, counted whether
+// its block is given or not) and each of its blocks is a picture's
+// block, the note of a picture's alternative text (ImagesNone) or the
+// title note of a picture's frame (pictureNote), which is the picture's
+// as the alternative text is. Any other block is text of the part: the
+// text written on a picture, a caption, a note of an image map's area, of
+// a QR code or of a signature line, an action. Neither warning is said
+// of a part that bounds cut (limit.exceeded, or held: what was lost is
+// said later) or that failed, where text may be missing; part.no_text,
+// as before, only of a part with no other warning.
 func tellEmpty(part *gofastcore.Part, what string, pics int, held bool) {
 	for i := range part.Blocks {
-		if b := &part.Blocks[i]; b.Kind != gofastcore.KindImage || b.Text != "" {
+		if b := &part.Blocks[i]; b.Kind != gofastcore.KindImage && !pictureNote(b) {
 			return
 		}
 	}

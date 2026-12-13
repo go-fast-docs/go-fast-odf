@@ -1030,10 +1030,13 @@ func (r *reader) storedMaster(name string) {
 	if label == "" {
 		label = name
 	}
+	before := r.pics
 	r.storing = true
 	m := r.masterItems(name)
 	r.storing = false
-	r.pics = 0 // the stored part says of itself what it holds
+	// The stored part says of itself what it holds.
+	r.storedPics += r.pics - before
+	r.pics = 0
 	blocks := m.own
 	for _, ph := range m.notesPlaceholders {
 		if ph.field < 0 {

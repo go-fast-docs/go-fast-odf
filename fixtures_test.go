@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"fmt"
 	"hash/crc32"
 	"strings"
 	"testing"
@@ -136,7 +137,24 @@ func extract(t testing.TB, data []byte, opts *gofastcore.Options) *gofastcore.Do
 	if err := doc.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
+	if err := noMarks(doc); err != nil {
+		t.Fatal(err)
+	}
 	return doc
+}
+
+// noMarks checks that no note of the document still has the mark the
+// reader puts on a picture's notes while it reads (Block.Level, which a
+// note does not use).
+func noMarks(doc *gofastcore.Document) error {
+	for i := range doc.Parts {
+		for j := range doc.Parts[i].Blocks {
+			if b := &doc.Parts[i].Blocks[j]; b.Kind == gofastcore.KindNote && b.Level != 0 {
+				return fmt.Errorf("part %d, block %d: a note with level %d", doc.Parts[i].Number, j, b.Level)
+			}
+		}
+	}
+	return nil
 }
 
 // body returns the blocks of the body part.

@@ -3,6 +3,7 @@ package gofastodf
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -217,7 +218,8 @@ paragraph Below`)
 // (loext:qrcode office:string-value) and the signer's name, title,
 // e-mail address and instructions of a signature line
 // (loext:signatureline) are attribute notes after the frame's picture,
-// with no display reason, whatever Options.Images says.
+// whatever Options.Images says, with the display reasons the file
+// declares for the frame (the signature line's is not displayed).
 func TestQRCodeAndSignatureLine(t *testing.T) {
 	data := textDoc(t, "",
 		`<text:p>Scan<draw:frame draw:name="Shape1"><draw:image xlink:href="Pictures/q.svg"><text:p/></draw:image>`+
@@ -235,10 +237,10 @@ image
 note www.libreoffice.org
 paragraph Sign
 image{hidden}
-note Ada Lovelace
-note Director
-note ada@example.com
-note Sign here.
+note{hidden} Ada Lovelace
+note{hidden} Director
+note{hidden} ada@example.com
+note{hidden} Sign here.
 image`)
 	want := []string{"office:string-value", "loext:suggested-signer-name", "loext:suggested-signer-title", "loext:suggested-signer-email", "loext:signing-instructions"}
 	var got []string
@@ -257,10 +259,10 @@ image`)
 paragraph Scan
 note www.libreoffice.org
 paragraph Sign
-note Ada Lovelace
-note Director
-note ada@example.com
-note Sign here.`)
+note{hidden} Ada Lovelace
+note{hidden} Director
+note{hidden} ada@example.com
+note{hidden} Sign here.`)
 }
 
 // TestImageMap: the title and description of each area of a picture's
@@ -367,6 +369,83 @@ func TestFlatHeldDocument(t *testing.T) {
 		for _, b := range p.Blocks {
 			if strings.Contains(b.Text, "Inner") || b.Table != nil && strings.Contains(strings.Join(b.Table.Rows[0], " "), "Inner") {
 				t.Errorf("the held document's text is in the spreadsheet: %+v", b)
+			}
+		}
+	}
+}
+
+// Every attribute note carries the display reasons the file declares for
+// the element its attribute is on, here the frame: one not displayed
+// (draw:display="none"), on a hidden layer, in a hidden section, in a
+// paragraph a field hides, in hidden text. They are those the frame's
+// picture has; the note sets none of its own, and in a frame that is
+// shown it has none. So with the title note of a frame, the notes of a QR
+// code, of a signature line and of the areas of an image map, with a
+// link span or without, with images on and with none.
+func TestAttributeNotesCarryDisplay(t *testing.T) {
+	inner := `<draw:image xlink:href="Pictures/a.png"/><svg:title>Title</svg:title><svg:desc>Description</svg:desc>` +
+		`<loext:qrcode office:string-value="code"/><loext:signatureline loext:suggested-signer-name="Ada"/>` +
+		`<draw:image-map><draw:area-rectangle xlink:href="https://example.com/"><svg:title>Area</svg:title><svg:desc>Its description</svg:desc></draw:area-rectangle></draw:image-map>`
+	frame := func(attrs string) string {
+		return `<draw:frame ` + attrs + ` svg:x="1cm" svg:y="1cm">` + inner + `</draw:frame>`
+	}
+	png := member{name: "Pictures/a.png", data: "png"}
+	page := func(f string) []byte {
+		return bodyDoc(t, drawMIME, "", `<office:drawing><draw:page draw:name="page1" draw:master-page-name="M"><draw:custom-shape svg:x="1cm" svg:y="9cm"><text:p>Text</text:p></draw:custom-shape>`+f+`</draw:page></office:drawing>`, png,
+			member{name: "styles.xml", data: stylesXML("", "", `<draw:layer-set><draw:layer draw:name="layout"/><draw:layer draw:name="secret" draw:display="none"/></draw:layer-set><style:master-page style:name="M"/>`)})
+	}
+	const hide = `<style:style style:name="Hide" style:family="text"><style:text-properties text:display="none"/></style:style>`
+	cases := []struct {
+		name   string
+		data   []byte
+		hidden bool
+	}{
+		{"a frame that is shown", textDoc(t, "", `<text:p>Text`+frame(``)+`</text:p>`, png), false},
+		{"a frame not displayed", textDoc(t, "", `<text:p>Text`+frame(`draw:display="none"`)+`</text:p>`, png), true},
+		{"a frame not displayed on a page", page(frame(`draw:display="none"`)), true},
+		{"a frame on a hidden layer", page(frame(`draw:layer="secret"`)), true},
+		{"a frame on a layer that is shown", page(frame(`draw:layer="layout"`)), false},
+		{"a hidden section", textDoc(t, "", `<text:p>Text</text:p><text:section text:name="S" text:display="none"><text:p>`+frame(``)+`</text:p></text:section>`, png), true},
+		{"a paragraph a field hides", textDoc(t, "", `<text:p>Text</text:p><text:p><text:hidden-paragraph text:condition="ooow:x" text:is-hidden="true"/>`+frame(``)+`</text:p>`, png), true},
+		{"hidden text", textDoc(t, hide, `<text:p>Text<text:span text:style-name="Hide">`+frame(``)+`</text:span></text:p>`, png), true},
+	}
+	names := []string{"svg:title", "office:string-value", "loext:suggested-signer-name", "svg:title", "svg:desc"}
+	for _, c := range cases {
+		for _, opts := range []gofastcore.Options{{}, {Spans: true}, {Images: gofastcore.ImagesNone}, {Images: gofastcore.ImagesNone, Spans: true}} {
+			mode := fmt.Sprintf("images %v, spans %v", opts.Images, opts.Spans)
+			doc := extract(t, c.data, &opts)
+			var want gofastcore.Display
+			if c.hidden {
+				want = gofastcore.DisplayHidden
+			}
+			var got []string
+			var pictures int
+			for _, b := range doc.Parts[0].Blocks {
+				isAlt := opts.Images == gofastcore.ImagesNone && b.Text == "Description"
+				switch {
+				case b.Kind == gofastcore.KindImage || isAlt:
+					// The picture, or the note that stands for it.
+					pictures++
+					if b.Display != want {
+						t.Errorf("%s, %s: the picture has %q, want %q", c.name, mode, b.Display, want)
+					}
+				case b.Kind == gofastcore.KindNote && b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteAttribute:
+					got = append(got, b.Attrs["attribute"])
+					if b.Display != want {
+						t.Errorf("%s, %s: note %q (%s) has %q, want %q", c.name, mode, b.Text, b.Attrs["attribute"], b.Display, want)
+					}
+					for _, sp := range b.Spans {
+						if sp.Display != 0 {
+							t.Errorf("%s, %s: note %q has a span with %q: the reason is the whole block's", c.name, mode, b.Text, sp.Display)
+						}
+					}
+					if linked := len(b.Spans) == 1 && b.Spans[0].Href != ""; linked != (opts.Spans && (b.Text == "Area" || b.Text == "Its description")) {
+						t.Errorf("%s, %s: note %q has spans %+v", c.name, mode, b.Text, b.Spans)
+					}
+				}
+			}
+			if pictures != 1 || strings.Join(got, " ") != strings.Join(names, " ") {
+				t.Errorf("%s, %s: %d pictures, notes %v, want 1 and %v (blocks %s)", c.name, mode, pictures, got, names, summary(doc.Parts[0].Blocks))
 			}
 		}
 	}
