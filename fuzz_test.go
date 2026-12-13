@@ -17,6 +17,18 @@ import (
 // text, cells) so that a run holds little memory, and check every
 // document they get with Validate.
 //
+// cut reports whether bounds cut the document or a part of it failed:
+// what it holds then depends on what was read before, which
+// Options.Images changes.
+func cut(doc *gofastcore.Document) bool {
+	for _, w := range doc.AllWarnings() {
+		if w.Severity == gofastcore.SeverityError || w.Code == gofastcore.WarnLimitExceeded || w.Code == gofastcore.WarnPartFailed {
+			return true
+		}
+	}
+	return false
+}
+
 // A target's input is the inside of one stream's root element, not the
 // whole stream: the target writes the root with its namespace
 // declarations around it. That keeps inputs to a few hundred bytes. It
@@ -46,6 +58,9 @@ func fuzzExtract(t *testing.T, data []byte, opts *gofastcore.Options) {
 	if err := doc.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
+	if err := noMarks(doc); err != nil {
+		t.Fatal(err)
+	}
 	if opts.Images != gofastcore.ImagesNone {
 		// With no pictures asked for, a picture's alternative text is
 		// kept as a note in its place: another way through the frames.
@@ -60,6 +75,20 @@ func fuzzExtract(t *testing.T, data []byte, opts *gofastcore.Options) {
 		if err == nil {
 			if err := none.Validate(); err != nil {
 				t.Fatalf("with no pictures, Validate: %v", err)
+			}
+			if err := noMarks(none); err != nil {
+				t.Fatalf("with no pictures: %v", err)
+			}
+			// A part of pictures alone is one with every Options.Images.
+			if !cut(doc) && !cut(none) {
+				if len(doc.Parts) != len(none.Parts) {
+					t.Fatalf("%d parts with pictures, %d with none", len(doc.Parts), len(none.Parts))
+				}
+				for i := range doc.Parts {
+					if a, b := doc.Parts[i].Has(gofastcore.WarnPartImageOnly), none.Parts[i].Has(gofastcore.WarnPartImageOnly); a != b {
+						t.Fatalf("part %d: part.image_only %v with pictures, %v with none", doc.Parts[i].Number, a, b)
+					}
+				}
 			}
 		}
 	}

@@ -446,9 +446,10 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 		if alt == "" {
 			return
 		}
-		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: alt,
+		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: alt, Level: ofPicture,
 			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: name}}
 		whole(&b, c.hidden)
+		r.marked = true
 		var note []gofastcore.Block
 		if !r.emit(&note, b) {
 			return
@@ -485,17 +486,44 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 // out a title that repeats the alt: that text is given already. A frame
 // with a title alone has no such note: the title is the alternative
 // text. As the other attribute notes of a frame, it has no display reason
-// of its own.
+// of its own. It is the picture's, as the alternative text is, and not
+// text of the part (ofPicture): a part whose pictures have a title and a
+// description is still a part of pictures alone.
 func (r *reader) titleNote(title, desc string, at int, dst *[]gofastcore.Block) {
 	if title == "" || desc == "" || strings.Join(strings.Fields(title), " ") == strings.Join(strings.Fields(desc), " ") {
 		return
 	}
 	var note []gofastcore.Block
-	if !r.emit(&note, gofastcore.Block{Kind: gofastcore.KindNote, Text: title,
+	if !r.emit(&note, gofastcore.Block{Kind: gofastcore.KindNote, Text: title, Level: ofPicture,
 		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: "svg:title"}}) {
 		return
 	}
+	r.marked = true
 	*dst = slices.Insert(*dst, at, note[0])
+}
+
+// ofPicture marks, while the document is read, the two notes that are a
+// picture's own and not text of the part (tellEmpty): the note of its
+// alternative text that Options.ImagesNone keeps, and the title note of
+// its frame (titleNote). An image map's area notes have the same names
+// (svg:title, svg:desc) and are text, so the names cannot tell them
+// apart. The mark is Block.Level, which a note does not use; unmark takes
+// it off before the document is returned.
+const ofPicture = 255
+
+// pictureNote reports whether b is a note marked ofPicture.
+func pictureNote(b *gofastcore.Block) bool {
+	return b.Kind == gofastcore.KindNote && b.Level == ofPicture
+}
+
+// unmark takes the mark ofPicture off the blocks, once the parts have
+// been told what they hold.
+func unmark(blocks []gofastcore.Block) {
+	for i := range blocks {
+		if b := &blocks[i]; pictureNote(b) {
+			b.Level = 0
+		}
+	}
 }
 
 // imageMap reads draw:image-map: the areas of the frame's picture that
