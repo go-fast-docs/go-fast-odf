@@ -202,6 +202,7 @@ paragraph In section
 paragraph Before after
 paragraph Boxed
 image Company logo
+note Logo
 image`)
 	img := b[3].Image
 	if img.ID != "Pictures/a.png" || img.MIME != "image/png" || img.Width != 16 || img.Height != 8 || len(img.Data) != len(png) {
@@ -216,7 +217,8 @@ image`)
 paragraph In section
 paragraph Before after
 paragraph Boxed
-note Company logo`)
+note Company logo
+note Logo`)
 }
 
 func TestNotesCommentsChanges(t *testing.T) {

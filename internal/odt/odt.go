@@ -175,8 +175,13 @@ type reader struct {
 	dataSent map[string]bool
 	// The members of pictures whose bytes could not be read: each once,
 	// the first maxUnreadPictures named.
-	unreadSeen  map[string]bool
-	unreadPics  int
+	unreadSeen map[string]bool
+	unreadPics int
+	// pics counts the pictures read in the part being read, whatever
+	// Options.Images says, for part.image_only (tellEmpty). A picture
+	// that is the drawing of a table or object given in its place is not
+	// counted, nor are the pictures of speaker notes, which are not read.
+	pics        int
 	unreadNamed []UnreadPicture
 
 	external    Refs
@@ -452,11 +457,36 @@ func (r *reader) finish(part *gofastcore.Part, what string) {
 	} else {
 		r.sayLost(part, nil)
 	}
-	if len(part.Blocks) == 0 && len(part.Warnings) == 0 && !held {
-		// Info: nothing is missing from the output (core's rule).
+	tellEmpty(part, what, r.pics, held)
+	r.pics = 0
+	part.Finish()
+}
+
+// tellEmpty says of a part with no text what core asks: part.image_only
+// (warning) where it holds pictures, pics of them, whatever
+// Options.Images says, and part.no_text (info: nothing is missing from
+// the output) where it holds nothing. A part has text when it has a block
+// that is not a picture, or a picture with alternative text, as
+// go-fast-html decides it: with ImagesNone a part whose pictures left
+// notes of their alternative text has text. Neither is said of a part
+// that bounds cut (limit.exceeded, or held: what was lost is said later)
+// or that failed, where text may be missing; part.no_text, as before,
+// only of a part with no other warning.
+func tellEmpty(part *gofastcore.Part, what string, pics int, held bool) {
+	for i := range part.Blocks {
+		if b := &part.Blocks[i]; b.Kind != gofastcore.KindImage || b.Text != "" {
+			return
+		}
+	}
+	switch {
+	case held || part.Has(gofastcore.WarnLimitExceeded) || part.Has(gofastcore.WarnPartFailed):
+	case pics == 1:
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnPartImageOnly, "1 image, no text")
+	case pics > 1:
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnPartImageOnly, strconv.Itoa(pics)+" images, no text")
+	case len(part.Blocks) == 0 && len(part.Warnings) == 0:
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "the "+what+" has no text and no images")
 	}
-	part.Finish()
 }
 
 // noteFailure turns the error that ended a stream into a warning.

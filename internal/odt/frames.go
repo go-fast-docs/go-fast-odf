@@ -322,7 +322,8 @@ func (r *reader) groupInOrder(c ctxt, dst *[]gofastcore.Block) {
 // (svg:desc), else its title (svg:title): the text of the picture's
 // block, or, where Options.Images asks for no pictures, a note of type
 // attribute in the picture's place, named svg:desc or svg:title, with
-// the display reasons the picture's block would have.
+// the display reasons the picture's block would have. The title of a
+// frame that has a description too follows it (titleNote).
 func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 	s := &r.s
 	var title, desc string
@@ -420,7 +421,11 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 	}
 	if replaced {
 		// The picture is the object's or table's drawing of itself
-		// (LibreOffice's TablePreview), given already.
+		// (LibreOffice's TablePreview), given already: not a picture of
+		// the part (part.image_only).
+		if imgSeen {
+			r.pics--
+		}
 		if img != nil {
 			r.budget.Return(cost(img))
 		}
@@ -449,6 +454,7 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 			return
 		}
 		*dst = slices.Insert(*dst, imgAt, note[0])
+		r.titleNote(title, desc, imgAt+1, dst)
 		return
 	}
 	if alt != "" {
@@ -464,6 +470,32 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 	*dst = append(*dst, gofastcore.Block{})
 	copy((*dst)[imgAt+1:], (*dst)[imgAt:])
 	(*dst)[imgAt] = *img
+	r.titleNote(title, desc, imgAt+1, dst)
+}
+
+// titleNote gives the title of a picture's frame (svg:title) where the
+// frame has a description too (svg:desc), which is the picture's
+// alternative text: a note of type attribute named svg:title, at index at
+// of dst, straight after the picture's block (or, with ImagesNone, after
+// the note of its alternative text), as go-fast-html gives an image's
+// title attribute beside its alt. The picture comes first, as core's rule
+// 10 has it for a picture and the text that goes with it; go-fast-html
+// gives the note first, at the element's place. A title that repeats the
+// description, white space collapsed, is left out, as go-fast-html leaves
+// out a title that repeats the alt: that text is given already. A frame
+// with a title alone has no such note: the title is the alternative
+// text. As the other attribute notes of a frame, it has no display reason
+// of its own.
+func (r *reader) titleNote(title, desc string, at int, dst *[]gofastcore.Block) {
+	if title == "" || desc == "" || strings.Join(strings.Fields(title), " ") == strings.Join(strings.Fields(desc), " ") {
+		return
+	}
+	var note []gofastcore.Block
+	if !r.emit(&note, gofastcore.Block{Kind: gofastcore.KindNote, Text: title,
+		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: "svg:title"}}) {
+		return
+	}
+	*dst = slices.Insert(*dst, at, note[0])
 }
 
 // imageMap reads draw:image-map: the areas of the frame's picture that
@@ -611,6 +643,7 @@ func (r *reader) imageAt(c ctxt, alt string, dst *[]gofastcore.Block) bool {
 			s.Skip()
 		}
 	}
+	r.pics++ // a picture of the part, given or not
 	if r.opts.Images == gofastcore.ImagesNone {
 		*dst = append(*dst, text...)
 		return false
