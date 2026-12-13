@@ -161,7 +161,8 @@ func body2(t *testing.T, data []byte, opts *gofastcore.Options) []gofastcore.Blo
 // both: the description is the picture's alternative text, as before,
 // and the title a note of type attribute named svg:title straight after
 // the picture's block, before the text written on the picture, at the
-// frame's location, with no display reason of its own. With ImagesNone
+// frame's location, with the display reasons the file declares for the
+// frame, the picture's, and none of its own. With ImagesNone
 // the note of the alternative text (svg:desc) comes first and the title's
 // after it. A title that repeats the description, white space collapsed,
 // is given once, as the alternative text; a frame with a title alone is
@@ -200,7 +201,7 @@ note Letters
 paragraph ABC
 paragraph Not displayed
 image{hidden} Unseen
-note Draft
+note{hidden} Draft
 paragraph Table
 table |cell`)
 	none := body2(t, data, &gofastcore.Options{Images: gofastcore.ImagesNone})
@@ -222,11 +223,11 @@ note Letters
 paragraph ABC
 paragraph Not displayed
 note{hidden} Unseen
-note Draft
+note{hidden} Draft
 paragraph Table
 table |cell`)
-	// Each title's note: its type and name and nothing else, no display
-	// reason, and the location of the picture's block before it.
+	// Each title's note: its type and name and nothing else, the display
+	// reasons of the picture's block before it, and its location.
 	titles := map[string]bool{"Logo": true, "Letters": true, "Draft": true}
 	for _, blocks := range [][]gofastcore.Block{on, none} {
 		seen := 0
@@ -236,8 +237,11 @@ table |cell`)
 			}
 			seen++
 			want := map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, "attribute": "svg:title"}
-			if b.Kind != gofastcore.KindNote || !reflect.DeepEqual(b.Attrs, want) || b.Display != 0 || len(b.Spans) != 0 {
+			if b.Kind != gofastcore.KindNote || !reflect.DeepEqual(b.Attrs, want) || len(b.Spans) != 0 {
 				t.Errorf("title %q: %+v", b.Text, b)
+			}
+			if prev := blocks[i-1]; b.Display != prev.Display || (b.Display != 0) != (b.Text == "Draft") {
+				t.Errorf("title %q has %q, the picture %q", b.Text, b.Display, prev.Display)
 			}
 			if prev := blocks[i-1]; b.Loc != prev.Loc || b.Loc.Length == 0 {
 				t.Errorf("title %q at %+v, the picture at %+v", b.Text, b.Loc, prev.Loc)

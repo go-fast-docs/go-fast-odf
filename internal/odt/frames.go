@@ -377,7 +377,7 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 		case space == ns.Draw && local == "applet":
 			r.applet()
 		case space == ns.Draw && local == "image-map":
-			r.imageMap(dst)
+			r.imageMap(c, dst)
 		case space == ns.Office && local == "event-listeners":
 			// What the frame runs when clicked or the like, as the event
 			// handlers of the rest of the document are, after the frame's
@@ -400,12 +400,12 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 		case space == ns.LOExt && local == "qrcode":
 			// The text a QR code encodes, which the picture beside it
 			// draws as a code.
-			r.attrNote(dst, ns.Office, "string-value", "office:string-value")
+			r.attrNote(c, dst, ns.Office, "string-value", "office:string-value")
 			s.Skip()
 		case space == ns.LOExt && local == "signatureline":
 			// Who is asked to sign, and the instructions for them.
 			for _, a := range signatureAttrs {
-				r.attrNote(dst, ns.LOExt, a, "loext:"+a)
+				r.attrNote(c, dst, ns.LOExt, a, "loext:"+a)
 			}
 			s.Skip()
 		case space == ns.SVG && local == "title":
@@ -441,8 +441,9 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 		// attribute where the picture stood, before what its text box or
 		// caption held, named as the file names it. It carries the
 		// display reasons the picture's block would have carried (a
-		// frame not displayed, a hidden layer or section), unlike the
-		// other attribute notes, and nothing else of the picture.
+		// frame not displayed, a hidden layer or section), as every
+		// attribute note of the frame carries those the file declares
+		// for the frame, and nothing else of the picture.
 		if alt == "" {
 			return
 		}
@@ -455,7 +456,7 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 			return
 		}
 		*dst = slices.Insert(*dst, imgAt, note[0])
-		r.titleNote(title, desc, imgAt+1, dst)
+		r.titleNote(c, title, desc, imgAt+1, dst)
 		return
 	}
 	if alt != "" {
@@ -471,7 +472,7 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 	*dst = append(*dst, gofastcore.Block{})
 	copy((*dst)[imgAt+1:], (*dst)[imgAt:])
 	(*dst)[imgAt] = *img
-	r.titleNote(title, desc, imgAt+1, dst)
+	r.titleNote(c, title, desc, imgAt+1, dst)
 }
 
 // titleNote gives the title of a picture's frame (svg:title) where the
@@ -485,17 +486,21 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 // description, white space collapsed, is left out, as go-fast-html leaves
 // out a title that repeats the alt: that text is given already. A frame
 // with a title alone has no such note: the title is the alternative
-// text. As the other attribute notes of a frame, it has no display reason
-// of its own. It is the picture's, as the alternative text is, and not
+// text. As the other attribute notes of a frame, it sets no display
+// reason of its own and carries those the file declares for the frame
+// (c.hidden: a frame not displayed, a hidden layer, section or text),
+// which are those the picture's block has. It is the picture's, as the alternative text is, and not
 // text of the part (ofPicture): a part whose pictures have a title and a
 // description is still a part of pictures alone.
-func (r *reader) titleNote(title, desc string, at int, dst *[]gofastcore.Block) {
+func (r *reader) titleNote(c ctxt, title, desc string, at int, dst *[]gofastcore.Block) {
 	if title == "" || desc == "" || strings.Join(strings.Fields(title), " ") == strings.Join(strings.Fields(desc), " ") {
 		return
 	}
+	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: title, Level: ofPicture,
+		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: "svg:title"}}
+	whole(&b, c.hidden)
 	var note []gofastcore.Block
-	if !r.emit(&note, gofastcore.Block{Kind: gofastcore.KindNote, Text: title, Level: ofPicture,
-		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: "svg:title"}}) {
+	if !r.emit(&note, b) {
 		return
 	}
 	r.marked = true
@@ -535,8 +540,10 @@ func unmark(blocks []gofastcore.Block) {
 // is a link span over the whole text of each of the area's notes, as
 // go-fast-html gives an area's; an area with no title or description
 // has no note, and its address is not given. One that runs a macro, and
-// the area's event handlers, are active content.
-func (r *reader) imageMap(dst *[]gofastcore.Block) {
+// the area's event handlers, are active content. The notes carry the
+// display reasons the file declares for the frame the map is in
+// (c.hidden), as the frame's picture does.
+func (r *reader) imageMap(c ctxt, dst *[]gofastcore.Block) {
 	s := &r.s
 	depth := s.Depth()
 	for {
@@ -560,7 +567,7 @@ func (r *reader) imageMap(dst *[]gofastcore.Block) {
 		if r.opts.Spans && r.attr(ns.Draw, "nohref") == "" {
 			link = r.address(href)
 		}
-		r.area(link, dst)
+		r.area(c, link, dst)
 		if macro {
 			// What it runs, an action after the area's notes.
 			r.macroLink(dst, href, from)
@@ -570,8 +577,9 @@ func (r *reader) imageMap(dst *[]gofastcore.Block) {
 
 // area reads an area of an image map (draw:area-rectangle, -circle,
 // -polygon) whose Start is current. Its notes carry link, the area's
-// address, as a link span over their whole text.
-func (r *reader) area(link string, dst *[]gofastcore.Block) {
+// address, as a link span over their whole text, and the display reasons
+// of the frame (c.hidden).
+func (r *reader) area(c ctxt, link string, dst *[]gofastcore.Block) {
 	s := &r.s
 	var first string // the title or description given first
 	depth := s.Depth()
@@ -603,6 +611,7 @@ func (r *reader) area(link string, dst *[]gofastcore.Block) {
 				}
 				b.Spans = []gofastcore.Span{{Start: 0, End: len(text), Href: link}}
 			}
+			whole(&b, c.hidden)
 			r.emit(dst, b)
 		case space == ns.Office && local == "event-listeners":
 			r.countActive(dst)
@@ -619,16 +628,20 @@ var signatureAttrs = []string{"suggested-signer-name", "suggested-signer-title",
 
 // attrNote gives the text an element of a frame keeps in the attribute
 // space:local (of the element whose Start is current) as a note of type
-// attribute, named name. As every attribute note, it has no display
-// reason.
-func (r *reader) attrNote(dst *[]gofastcore.Block, space xmlscan.Space, local, name string) {
+// attribute, named name. As every attribute note, it sets no display
+// reason of its own and carries those the file declares for the element
+// the attribute is on, here the frame (c.hidden: a frame not displayed, a
+// hidden layer, section or text), as core's README has it.
+func (r *reader) attrNote(c ctxt, dst *[]gofastcore.Block, space xmlscan.Space, local, name string) {
 	v, _ := r.s.Attr(space, local)
 	text := r.plain(v)
 	if text == "" {
 		return
 	}
-	r.emit(dst, gofastcore.Block{Kind: gofastcore.KindNote, Text: text,
-		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: name}})
+	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text,
+		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: name}}
+	whole(&b, c.hidden)
+	r.emit(dst, b)
 }
 
 // attrAttribute is the key of Attrs naming the attribute of an attribute
