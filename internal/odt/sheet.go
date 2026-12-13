@@ -608,8 +608,13 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 		formulaCut := false
 		clear(content)
 		content = content[:0]
-		drawn := r.cellContent(&content)
+		drawn, para := r.cellContent(&content)
 		text, spans, hid, rest := r.flatten(content, false, true)
+		// A stored value whose displayed text the file states, and
+		// states as nothing: a paragraph is there, with nothing in it,
+		// as LibreOffice Calc writes a number that its format shows as
+		// nothing (showsNoValue).
+		statedEmpty := para && text == "" && len(rest) == 0 && value != "" && vt != "string"
 		if vt == "date" || vt == "time" {
 			// A date or time stored as a value is written in ISO 8601,
 			// whatever the display format.
@@ -622,6 +627,9 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 			if vt == "boolean" {
 				text = strings.ToUpper(value)
 			}
+		}
+		if statedEmpty {
+			text, spans, hid = showsNoValue(vt, value, text, spans, hid)
 		}
 		if text != "" {
 			// What the cell's style declares (text:display, no ink).
@@ -761,17 +769,22 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 // anchored to the cell (draw:* children of the cell, as OpenDocument
 // anchors a drawing to a cell) into the blocks it returns, which stand at
 // the cell and are not part of its text.
-func (r *reader) cellContent(content *[]gofastcore.Block) []gofastcore.Block {
+//
+// para reports whether the cell has a paragraph (text:p), with text or
+// without: the text the file states that the cell displays.
+func (r *reader) cellContent(content *[]gofastcore.Block) (drawn []gofastcore.Block, para bool) {
 	s := &r.s
-	var drawn []gofastcore.Block
 	depth := s.Depth()
 	for {
 		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < depth {
-			return drawn
+			return drawn, para
 		}
 		if k != xmlscan.Start || !r.alive() {
 			continue
+		}
+		if s.Space() == ns.Text && string(s.Local()) == "p" {
+			para = true
 		}
 		if s.Space() == ns.Draw {
 			r.seq++
@@ -972,10 +985,43 @@ func holds(c *sheetCell, rest []gofastcore.Block) bool {
 	return c.text != "" || c.more != nil || len(rest) > 0
 }
 
+// showsNoValue gives the text and the reasons of a cell with a stored
+// value (a number, a date, a time, a truth value) whose displayed text the
+// file states as nothing: a paragraph with nothing in it, where a cell
+// that shows its value has the value as displayed. text is the value as
+// it is written where the file states no displayed text.
+//
+// It follows go-fast-msbin's rule for a value that its number format
+// shows as nothing (go-fast-core's numfmt, Blank): a value that is not
+// zero is written in full and declared hidden; a number that is zero has
+// no text and is not hidden, as showing a zero as nothing is an everyday
+// choice, and keeps its type and value in its entry (Options.Cells) as a
+// cell that shows nothing (showsNothing).
+//
+// Where OpenDocument differs: the file states the displayed text beside
+// the value, so the data style is not read, and nothing is worked out:
+// the empty paragraph is what says that the cell shows nothing. A cell
+// with a value and no paragraph states no displayed text, and shows its
+// value. A date, a time and a truth value are types of their own here,
+// not numbers under a format as in a workbook: one shown as nothing is
+// written in full and declared hidden, whatever its value.
+func showsNoValue(vt, value, text string, spans []gofastcore.Span, hid gofastcore.Display) (string, []gofastcore.Span, gofastcore.Display) {
+	if cellType(vt) == gofastcore.CellNumber {
+		if v, err := strconv.ParseFloat(value, 64); err == nil && v == 0 {
+			return "", nil, hid
+		}
+	}
+	if text == "" {
+		return text, spans, hid
+	}
+	return text, spans, hid | gofastcore.DisplayHidden
+}
+
 // showsNothing reports whether a cell kept shows nothing and holds
 // something: no text, and an entry for Table.Cells (with Options.Cells,
 // a formula whose result the file states as text, and empty, or one the
-// file states no result for). Such a cell is kept apart from the cells
+// file states no result for; a number that is zero and that the file
+// states as showing nothing, showsNoValue). Such a cell is kept apart from the cells
 // that show something (sheetIn.blanks), as go-fast-msbin keeps it (its
 // sheet's blanks): a table whose rectangle covers it gives its entry, and
 // those outside every table make tables among themselves (regions), so
@@ -985,9 +1031,9 @@ func holds(c *sheetCell, rest []gofastcore.Block) bool {
 // Where OpenDocument differs from a workbook of go-fast-msbin: an empty
 // cell that a merge starts at (its spans say so) is a cell of its table
 // with and without the option, as the file declares the merge, and keeps
-// its entry there; a number that its data style shows as nothing is not
-// such a cell, as this library gives a cell with a value and no
-// paragraph its stored value as its text; and a formula can be stored
+// its entry there; a number is such a cell by the empty paragraph the
+// file states for it, not by its data style, which is not read
+// (showsNoValue); and a formula can be stored
 // with no result stated, which a workbook's formula never is (LibreOffice
 // Calc stores ="" so, with no value type): its entry has the formula and
 // no type, as the file gives none.
