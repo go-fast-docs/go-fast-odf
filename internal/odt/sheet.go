@@ -610,11 +610,12 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 		content = content[:0]
 		drawn, para := r.cellContent(&content)
 		text, spans, hid, rest := r.flatten(content, false, true)
-		// A stored value whose displayed text the file states, and
-		// states as nothing: a paragraph is there, with nothing in it,
-		// as LibreOffice Calc writes a number that its format shows as
-		// nothing (showsNoValue).
-		statedEmpty := para && text == "" && len(rest) == 0 && value != "" && vt != "string"
+		// The displayed text the file states, and states as nothing: a
+		// paragraph is there, with nothing in it.
+		emptyPara := para && text == "" && len(rest) == 0
+		// A stored value so displayed, as LibreOffice Calc writes a
+		// number that its format shows as nothing (showsNoValue).
+		statedEmpty := emptyPara && value != "" && vt != "string"
 		if vt == "date" || vt == "time" {
 			// A date or time stored as a value is written in ISO 8601,
 			// whatever the display format.
@@ -638,12 +639,14 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 		c.text, c.hidden = text, hid
 		// A formula that shows nothing and whose result the file states
 		// as text (office:value-type="string") has a result, the empty
-		// string, as in go-fast-ooxml and go-fast-msbin; any other that
-		// shows nothing and has no value is stored without one, the
-		// formula ="" as LibreOffice Calc stores it too (no value type,
-		// an empty paragraph): the file states no result for it.
+		// string, as in go-fast-ooxml and go-fast-msbin. So has one with
+		// no value whose displayed text the file states as nothing, by
+		// the signal a value shown as nothing has (emptyPara): the
+		// formula ="" as LibreOffice Calc stores it, with no value type
+		// and an empty paragraph. A formula with no value and no
+		// paragraph at all is stored without a result, and counted.
 		textResult := formula != "" && text == "" && vt == "string"
-		if formula != "" && text == "" && value == "" && !textResult && !past {
+		if formula != "" && text == "" && value == "" && !textResult && !emptyPara && !past {
 			noValue += int64(min(reps, maxSheetCols-col))
 		}
 		var more cellMore
@@ -1020,23 +1023,23 @@ func showsNoValue(vt, value, text string, spans []gofastcore.Span, hid gofastcor
 // showsNothing reports whether a cell kept shows nothing and holds
 // something: no text, and an entry for Table.Cells (with Options.Cells,
 // a formula whose result the file states as text, and empty, or one the
-// file states no result for; a number that is zero and that the file
-// states as showing nothing, showsNoValue). Such a cell is kept apart from the cells
-// that show something (sheetIn.blanks), as go-fast-msbin keeps it (its
-// sheet's blanks): a table whose rectangle covers it gives its entry, and
-// those outside every table make tables among themselves (regions), so
-// that the tables of the other cells are the same with the option and
-// without.
+// file states no value for; a number that is zero and that the file
+// states as showing nothing, showsNoValue). Such a cell is kept apart
+// from the cells that show something (sheetIn.blanks), as go-fast-msbin
+// keeps it (its sheet's blanks): a table whose rectangle covers it gives
+// its entry, and those outside every table make tables among themselves
+// (regions), so that the tables of the other cells are the same with the
+// option and without.
 //
 // Where OpenDocument differs from a workbook of go-fast-msbin: an empty
 // cell that a merge starts at (its spans say so) is a cell of its table
 // with and without the option, as the file declares the merge, and keeps
 // its entry there; a number is such a cell by the empty paragraph the
 // file states for it, not by its data style, which is not read
-// (showsNoValue); and a formula can be stored
-// with no result stated, which a workbook's formula never is (LibreOffice
-// Calc stores ="" so, with no value type): its entry has the formula and
-// no type, as the file gives none.
+// (showsNoValue); and a formula can be stored with no value stated,
+// which a workbook's formula never is (LibreOffice Calc stores ="" so,
+// with no value type and an empty paragraph): its entry has the formula
+// and no type, as the file gives none.
 func showsNothing(c *sheetCell) bool {
 	return c.text == "" && c.more != nil && c.rows == 1 && c.cols == 1
 }

@@ -12,8 +12,9 @@ import (
 // The cells of a sheet that show nothing and hold something: the formula
 // ="" as LibreOffice Calc stores it (no value type, and an empty
 // paragraph), a formula whose result the file states as text, and empty,
-// and a formula with no value type and no paragraph. The file states no
-// result for the first and the last.
+// and a formula with no value type and no paragraph. The first has a
+// result, the empty display the file states; the last is stored without
+// one, and is the one table.formula_no_value counts.
 const (
 	calcEmpty   = `<table:table-cell table:formula="of:=&quot;&quot;"><text:p/></table:table-cell>`
 	emptyResult = `<table:table-cell table:formula="of:=&quot;&quot;" office:value-type="string"/>`
@@ -153,9 +154,10 @@ func TestCellDetailsOfCellsThatShowNothing(t *testing.T) {
 			if on.Markdown() != off.Markdown() || on.Text() != off.Text() {
 				t.Errorf("%s: the Markdown or the text differs with Cells:\n%q\n%q", name, on.Markdown(), off.Markdown())
 			}
-			// A formula whose result the file states as text has a
-			// result; one the file states none for is counted, the same
-			// with and without Cells.
+			// A formula whose result the file states as text, or whose
+			// displayed text it states as nothing (an empty paragraph),
+			// has a result; one with no value and no paragraph is
+			// counted, the same with and without Cells.
 			count := strings.Count(c.rows("X"), "X")
 			if strings.Contains(c.name, "ten") {
 				count = 10
@@ -163,9 +165,9 @@ func TestCellDetailsOfCellsThatShowNothing(t *testing.T) {
 			for _, doc := range []*gofastcore.Document{off, on} {
 				w := warningOf(doc, gofastcore.WarnTableFormulaNoValue)
 				switch {
-				case k.cell == emptyResult && w != nil:
+				case k.cell != noResult && w != nil:
 					t.Errorf("%s: %+v", name, w)
-				case k.cell != emptyResult && (w == nil || !strings.HasPrefix(w.Message, fmt.Sprintf("%d formula", count))):
+				case k.cell == noResult && (w == nil || !strings.HasPrefix(w.Message, fmt.Sprintf("%d formula", count))):
 					t.Errorf("%s: want %d formulas without a result, got %+v", name, count, w)
 				}
 			}
@@ -273,5 +275,51 @@ func TestMergedCellThatShowsNothing(t *testing.T) {
 	tables, details = sheetTables(extract(t, data, &gofastcore.Options{Cells: true}))
 	if strings.Join(tables, "\n") != want || strings.Join(details, "\n") != `A1:C1 0,1 formula="of:=\"\"" type=text value=""` {
 		t.Errorf("with Cells: %q %q", tables, details)
+	}
+}
+
+// table.formula_no_value goes by what the file states of the cell's
+// displayed text, as a value shown as nothing does: a formula with no
+// value whose cell has a paragraph with nothing in it (the formula =""
+// as LibreOffice Calc stores it) has a result, the empty display, and is
+// not counted; one with no paragraph at all is stored without a result,
+// and counted. A sheet with both counts the second only. The entry is
+// the same in both cases: the formula, and no type, as the file states
+// none.
+func TestFormulaWithAnEmptyParagraphHasAResult(t *testing.T) {
+	sheet := func(name string, cells ...string) string {
+		return `<table:table table:name="` + name + `">` + row(cells...) + `</table:table>`
+	}
+	data := sheetDoc(t, sheet("paragraph", calcEmpty)+sheet("none", noResult)+sheet("both", calcEmpty, noResult, calcEmpty, noResult)+
+		sheet("typed", `<table:table-cell table:formula="of:=Z9" office:value-type="float"><text:p/></table:table-cell>`,
+			`<table:table-cell table:formula="of:=Z9" office:value-type="float"/>`))
+	want := []string{"", "1 formulas", "2 formulas", "1 formulas"}
+	for _, cells := range []bool{false, true} {
+		doc := extract(t, data, &gofastcore.Options{Cells: cells})
+		for i, p := range doc.Parts[:4] {
+			got := ""
+			for _, w := range p.Warnings {
+				if w.Code == gofastcore.WarnTableFormulaNoValue {
+					got = w.Message
+				}
+			}
+			if want[i] == "" && got != "" || want[i] != "" && !strings.HasPrefix(got, want[i]+" ") {
+				t.Errorf("Cells %v, sheet %s: warning %q, want %q", cells, p.Name, got, want[i])
+			}
+		}
+		if !cells {
+			continue
+		}
+		var got []string
+		for _, p := range doc.Parts[:2] {
+			for _, b := range p.Blocks {
+				if b.Table != nil {
+					got = append(got, fmt.Sprintf("%s %q %+v", b.Loc.Range, b.Table.Rows, b.Table.Cells))
+				}
+			}
+		}
+		if w := "A1 [[\"\"]] [{Row:0 Col:0 Href: Formula:of:=\"\" Type: Value:}]\nA1 [[\"\"]] [{Row:0 Col:0 Href: Formula:of:=Z9 Type: Value:}]"; strings.Join(got, "\n") != w {
+			t.Errorf("entries\n%s\nwant\n%s", strings.Join(got, "\n"), w)
+		}
 	}
 }

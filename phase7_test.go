@@ -13,9 +13,11 @@ import (
 // Formulas stored without a result show nothing; one warning per sheet
 // says how many, and the formulas stay in Table.Cells. A formula whose
 // result the file states as text (office:value-type="string"), and
-// empty, has a result, the empty string, and is not counted: this is why
-// the row has one more cell. The formula ="" as LibreOffice Calc stores
-// it, with no value type and an empty paragraph, is counted, as before.
+// empty, has a result, the empty string, and is not counted; nor is the
+// formula ="" as LibreOffice Calc stores it, with no value type and an
+// empty paragraph, whose displayed text the file states as nothing: this
+// is why the row has two more cells, and the count is still 3, the
+// formulas with no value and no paragraph.
 func TestFormulaNoValue(t *testing.T) {
 	body := `<office:spreadsheet><table:table table:name="S">` +
 		`<table:table-row>` + cell("x") + `<table:table-cell table:formula="of:=A1*2"/>` +
@@ -28,7 +30,7 @@ func TestFormulaNoValue(t *testing.T) {
 		`<table:table-cell office:value-type="float" office:value="3" table:formula="of:=1+2"/></table:table-row></table:table></office:spreadsheet>`
 	doc := extract(t, bodyDoc(t, sheetMIME, "", body), &gofastcore.Options{Cells: true})
 	w := doc.Parts[0].Warnings
-	if len(w) != 1 || w[0].Code != gofastcore.WarnTableFormulaNoValue || !strings.HasPrefix(w[0].Message, "4 ") {
+	if len(w) != 1 || w[0].Code != gofastcore.WarnTableFormulaNoValue || !strings.HasPrefix(w[0].Message, "3 ") {
 		t.Fatalf("warnings %+v", w)
 	}
 	if len(doc.Parts[1].Warnings) != 0 {
