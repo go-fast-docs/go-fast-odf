@@ -631,7 +631,9 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 		// A formula that shows nothing and whose result the file states
 		// as text (office:value-type="string") has a result, the empty
 		// string, as in go-fast-ooxml and go-fast-msbin; any other that
-		// shows nothing and has no value is stored without one.
+		// shows nothing and has no value is stored without one, the
+		// formula ="" as LibreOffice Calc stores it too (no value type,
+		// an empty paragraph): the file states no result for it.
 		textResult := formula != "" && text == "" && vt == "string"
 		if formula != "" && text == "" && value == "" && !textResult && !past {
 			noValue += int64(min(reps, maxSheetCols-col))
@@ -972,12 +974,13 @@ func holds(c *sheetCell, rest []gofastcore.Block) bool {
 
 // showsNothing reports whether a cell kept shows nothing and holds
 // something: no text, and an entry for Table.Cells (with Options.Cells,
-// a formula whose result is the empty string, or one stored without a
-// result). Such a cell is kept apart from the cells that show something
-// (sheetIn.blanks), as go-fast-msbin keeps it (its sheet's blanks): a
-// table whose rectangle covers it gives its entry, and those outside
-// every table make tables among themselves (regions), so that the tables
-// of the other cells are the same with the option and without.
+// a formula whose result the file states as text, and empty, or one the
+// file states no result for). Such a cell is kept apart from the cells
+// that show something (sheetIn.blanks), as go-fast-msbin keeps it (its
+// sheet's blanks): a table whose rectangle covers it gives its entry, and
+// those outside every table make tables among themselves (regions), so
+// that the tables of the other cells are the same with the option and
+// without.
 //
 // Where OpenDocument differs from a workbook of go-fast-msbin: an empty
 // cell that a merge starts at (its spans say so) is a cell of its table
@@ -985,8 +988,9 @@ func holds(c *sheetCell, rest []gofastcore.Block) bool {
 // its entry there; a number that its data style shows as nothing is not
 // such a cell, as this library gives a cell with a value and no
 // paragraph its stored value as its text; and a formula can be stored
-// without a result, which a workbook's formula never is: its entry has
-// the formula and no type.
+// with no result stated, which a workbook's formula never is (LibreOffice
+// Calc stores ="" so, with no value type): its entry has the formula and
+// no type, as the file gives none.
 func showsNothing(c *sheetCell) bool {
 	return c.text == "" && c.more != nil && c.rows == 1 && c.cols == 1
 }

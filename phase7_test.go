@@ -12,20 +12,23 @@ import (
 
 // Formulas stored without a result show nothing; one warning per sheet
 // says how many, and the formulas stay in Table.Cells. A formula whose
-// result the file states as text, and empty, has a result, the empty
-// string, and is not counted.
+// result the file states as text (office:value-type="string"), and
+// empty, has a result, the empty string, and is not counted: this is why
+// the row has one more cell. The formula ="" as LibreOffice Calc stores
+// it, with no value type and an empty paragraph, is counted, as before.
 func TestFormulaNoValue(t *testing.T) {
 	body := `<office:spreadsheet><table:table table:name="S">` +
 		`<table:table-row>` + cell("x") + `<table:table-cell table:formula="of:=A1*2"/>` +
 		`<table:table-cell table:formula="of:=1" table:number-columns-repeated="2"/>` +
 		`<table:table-cell office:value-type="float" office:value="0" table:formula="of:=0"/>` +
 		`<table:table-cell table:formula="of:=&quot;a&quot;"><text:p>a</text:p></table:table-cell>` +
-		`<table:table-cell table:formula="of:=&quot;&quot;" office:value-type="string"/></table:table-row>` +
+		`<table:table-cell table:formula="of:=&quot;&quot;" office:value-type="string"/>` +
+		`<table:table-cell table:formula="of:=&quot;&quot;"><text:p/></table:table-cell></table:table-row>` +
 		`</table:table><table:table table:name="T"><table:table-row>` +
 		`<table:table-cell office:value-type="float" office:value="3" table:formula="of:=1+2"/></table:table-row></table:table></office:spreadsheet>`
 	doc := extract(t, bodyDoc(t, sheetMIME, "", body), &gofastcore.Options{Cells: true})
 	w := doc.Parts[0].Warnings
-	if len(w) != 1 || w[0].Code != gofastcore.WarnTableFormulaNoValue || !strings.HasPrefix(w[0].Message, "3 ") {
+	if len(w) != 1 || w[0].Code != gofastcore.WarnTableFormulaNoValue || !strings.HasPrefix(w[0].Message, "4 ") {
 		t.Fatalf("warnings %+v", w)
 	}
 	if len(doc.Parts[1].Warnings) != 0 {
@@ -33,7 +36,7 @@ func TestFormulaNoValue(t *testing.T) {
 	}
 	// The cells that show nothing are kept apart from those that show
 	// something, so the formulas are in more than one table: x alone,
-	// the three without a result, 0 and a, the empty string.
+	// the three without a result, 0 and a, the two empty strings.
 	n := 0
 	for _, b := range doc.Parts[0].Blocks {
 		for _, c := range b.Table.Cells {
@@ -42,7 +45,7 @@ func TestFormulaNoValue(t *testing.T) {
 			}
 		}
 	}
-	if len(doc.Parts[0].Blocks) != 4 || n != 6 {
+	if len(doc.Parts[0].Blocks) != 4 || n != 7 {
 		t.Errorf("%d blocks, %d formulas in cells", len(doc.Parts[0].Blocks), n)
 	}
 }

@@ -9,10 +9,13 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 )
 
-// The two cells of a sheet that show nothing and hold something: a
-// formula whose result the file states as the empty string, and a
-// formula the file states no result for.
+// The cells of a sheet that show nothing and hold something: the formula
+// ="" as LibreOffice Calc stores it (no value type, and an empty
+// paragraph), a formula whose result the file states as text, and empty,
+// and a formula with no value type and no paragraph. The file states no
+// result for the first and the last.
 const (
+	calcEmpty   = `<table:table-cell table:formula="of:=&quot;&quot;"><text:p/></table:table-cell>`
 	emptyResult = `<table:table-cell table:formula="of:=&quot;&quot;" office:value-type="string"/>`
 	noResult    = `<table:table-cell table:formula="of:=Z9"/>`
 )
@@ -42,8 +45,9 @@ func row(cells ...string) string {
 }
 
 // With Options.Cells, a cell that shows nothing keeps what it holds: a
-// formula whose result is the empty string its formula and type, a
-// formula stored without a result its formula. The text the cell shows
+// formula whose result the file states as text, and empty, its formula
+// and type; a formula the file states no result for its formula, and no
+// type, as the file gives none. The text the cell shows
 // stays empty, and the tables are as without the option; such cells
 // outside every table make tables among themselves, of empty cells, in
 // reading order.
@@ -58,6 +62,7 @@ func TestCellDetailsOfCellsThatShowNothing(t *testing.T) {
 	kinds := []struct {
 		name, cell, entry string
 	}{
+		{"as LibreOffice Calc stores it", calcEmpty, `formula="of:=\"\"" type= value=""`},
 		{"the empty string", emptyResult, `formula="of:=\"\"" type=text value=""`},
 		{"no result", noResult, `formula="of:=Z9" type= value=""`},
 	}
@@ -148,8 +153,9 @@ func TestCellDetailsOfCellsThatShowNothing(t *testing.T) {
 			if on.Markdown() != off.Markdown() || on.Text() != off.Text() {
 				t.Errorf("%s: the Markdown or the text differs with Cells:\n%q\n%q", name, on.Markdown(), off.Markdown())
 			}
-			// A formula whose result is the empty string has a result;
-			// one with none is counted, the same with and without Cells.
+			// A formula whose result the file states as text has a
+			// result; one the file states none for is counted, the same
+			// with and without Cells.
 			count := strings.Count(c.rows("X"), "X")
 			if strings.Contains(c.name, "ten") {
 				count = 10
@@ -159,7 +165,7 @@ func TestCellDetailsOfCellsThatShowNothing(t *testing.T) {
 				switch {
 				case k.cell == emptyResult && w != nil:
 					t.Errorf("%s: %+v", name, w)
-				case k.cell == noResult && (w == nil || !strings.HasPrefix(w.Message, fmt.Sprintf("%d formula", count))):
+				case k.cell != emptyResult && (w == nil || !strings.HasPrefix(w.Message, fmt.Sprintf("%d formula", count))):
 					t.Errorf("%s: want %d formulas without a result, got %+v", name, count, w)
 				}
 			}
@@ -172,9 +178,12 @@ func TestCellDetailsOfCellsThatShowNothing(t *testing.T) {
 // from the text budget: past it, the sheet is cut off and limit.exceeded
 // says so.
 func TestLoneCellThatShowsNothing(t *testing.T) {
-	for _, x := range []string{emptyResult, noResult} {
+	for _, x := range []string{calcEmpty, emptyResult, noResult} {
 		entry := `{Row:0 Col:0 Href: Formula:of:="" Type:text Value:}`
-		if x == noResult {
+		switch x {
+		case calcEmpty:
+			entry = `{Row:0 Col:0 Href: Formula:of:="" Type: Value:}`
+		case noResult:
 			entry = `{Row:0 Col:0 Href: Formula:of:=Z9 Type: Value:}`
 		}
 		sheets := map[string]string{
@@ -203,10 +212,9 @@ func TestLoneCellThatShowsNothing(t *testing.T) {
 			if x == noResult {
 				formula = `of:=Z9`
 			}
-			// Without Cells the sheet has no block and takes nothing.
-			off, on := minTextLimit(t, data, false), minTextLimit(t, data, true)
-			if want := int64(gofastcore.BlockCost + gofastcore.CellCost + len(formula)); off != 1 || on != want {
-				t.Errorf("the table takes %d from the text budget (%d without Cells), want %d", on, off, want)
+			on := minTextLimit(t, data, true)
+			if want := int64(gofastcore.BlockCost + gofastcore.CellCost + len(formula)); on != want {
+				t.Errorf("the table takes %d from the text budget, want %d", on, want)
 			}
 			doc = extract(t, data, &gofastcore.Options{Cells: true, Limits: gofastcore.Limits{MaxTextBytes: on - 1}})
 			for _, b := range doc.Parts[0].Blocks {
