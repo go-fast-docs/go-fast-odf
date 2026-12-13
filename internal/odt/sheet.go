@@ -53,7 +53,13 @@ type span struct {
 }
 
 type sheetIn struct {
-	cells   []sheetCell
+	cells []sheetCell
+	// blanks are the cells that show nothing and hold something
+	// (showsNothing), in row order, kept apart from cells so that the
+	// tables are the same with them and without; given says which a
+	// table has given (regions).
+	blanks  []sheetCell
+	given   []bool
 	rows    []span // hidden rows
 	cols    []span // columns as declared
 	notes   []placed
@@ -622,7 +628,12 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 			hid |= reasons(&run{eff: cs})
 		}
 		c.text, c.hidden = text, hid
-		if formula != "" && text == "" && value == "" && !past {
+		// A formula that shows nothing and whose result the file states
+		// as text (office:value-type="string") has a result, the empty
+		// string, as in go-fast-ooxml and go-fast-msbin; any other that
+		// shows nothing and has no value is stored without one.
+		textResult := formula != "" && text == "" && vt == "string"
+		if formula != "" && text == "" && value == "" && !textResult && !past {
 			noValue += int64(min(reps, maxSheetCols-col))
 		}
 		var more cellMore
@@ -631,8 +642,11 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 			more.typ, more.value = cellType(vt), value
 			// A value whose type is text or one core does not name (a
 			// value-type the file makes up) says nothing more than the
-			// text: core's CellDetail has a value only with its type.
-			if more.typ == 0 || more.typ == gofastcore.CellText || more.value == text {
+			// text: core's CellDetail has a value only with its type. A
+			// formula that shows nothing and whose result is text keeps
+			// its type, text, as go-fast-msbin gives it for the empty
+			// string: nothing else says that the file states a result.
+			if more.typ == 0 || !textResult && (more.typ == gofastcore.CellText || more.value == text) {
 				more.typ, more.value = 0, ""
 			}
 		}
@@ -708,13 +722,19 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 			r.stop("the limit on table cells was reached; the workbook is cut off there")
 			break
 		}
-		if r.budget != nil && int64(len(sh.cells)+len(cells))*heldCell > r.budget.Left() {
+		if r.budget != nil && int64(len(sh.cells)+len(sh.blanks)+len(cells))*heldCell > r.budget.Left() {
 			r.stop(textCut)
 			break
 		}
 		r.cells += int64(len(cells))
 		for _, c := range cells {
 			c.row = int32(rr)
+			if showsNothing(&c) {
+				// It has no reason of its own: nothing of it is shown.
+				c.hidden = 0
+				sh.blanks = append(sh.blanks, c)
+				continue
+			}
 			sh.cells = append(sh.cells, c)
 		}
 	}
@@ -950,6 +970,27 @@ func holds(c *sheetCell, rest []gofastcore.Block) bool {
 	return c.text != "" || c.more != nil || len(rest) > 0
 }
 
+// showsNothing reports whether a cell kept shows nothing and holds
+// something: no text, and an entry for Table.Cells (with Options.Cells,
+// a formula whose result is the empty string, or one stored without a
+// result). Such a cell is kept apart from the cells that show something
+// (sheetIn.blanks), as go-fast-msbin keeps it (its sheet's blanks): a
+// table whose rectangle covers it gives its entry, and those outside
+// every table make tables among themselves (regions), so that the tables
+// of the other cells are the same with the option and without.
+//
+// Where OpenDocument differs from a workbook of go-fast-msbin: an empty
+// cell that a merge starts at (its spans say so) is a cell of its table
+// with and without the option, as the file declares the merge, and keeps
+// its entry there; a number that its data style shows as nothing is not
+// such a cell, as this library gives a cell with a value and no
+// paragraph its stored value as its text; and a formula can be stored
+// without a result, which a workbook's formula never is: its entry has
+// the formula and no type.
+func showsNothing(c *sheetCell) bool {
+	return c.text == "" && c.more != nil && c.rows == 1 && c.cols == 1
+}
+
 func cellType(vt string) gofastcore.CellType {
 	switch vt {
 	case "float", "percentage", "currency":
@@ -1065,18 +1106,41 @@ func (r *reader) regions(sh *sheetIn, part *gofastcore.Part) []gofastcore.Block 
 		return true
 	}
 	split := 0
-	for _, reg := range findRegions(sh.cells) {
-		area := int64(reg.r1-reg.r0+1) * int64(reg.c1-reg.c0+1)
-		if area > 4*int64(len(reg.cells))+1024 {
-			split++
-			for _, row := range rowRuns(reg.cells) {
-				if !add(row) {
-					return tables
+	// tablesOf makes the tables of cells; it reports false if the budget
+	// ran out.
+	tablesOf := func(cells []sheetCell) bool {
+		for _, reg := range findRegions(cells) {
+			area := int64(reg.r1-reg.r0+1) * int64(reg.c1-reg.c0+1)
+			if area > 4*int64(len(reg.cells))+1024 {
+				split++
+				for _, row := range rowRuns(reg.cells) {
+					if !add(row) {
+						return false
+					}
 				}
+				continue
 			}
-			continue
+			if !add(reg) {
+				return false
+			}
 		}
-		if !add(reg) {
+		return true
+	}
+	if len(sh.blanks) > 0 {
+		sh.given = make([]bool, len(sh.blanks))
+	}
+	if !tablesOf(sh.cells) {
+		return tables
+	}
+	// The cells that show nothing whose entries no table took in, as
+	// tables of their own, of empty cells with those entries, so that the
+	// entries are not lost: they make regions among themselves by the
+	// rule the other cells do, apart from those cells, so that the other
+	// tables are as they would be without them (go-fast-msbin's grid does
+	// the same). Each stands among the sheet's blocks at its first cell.
+	if lone := sh.lone(); len(lone) > 0 {
+		sh.blanks, sh.given = nil, nil
+		if !tablesOf(lone) {
 			return tables
 		}
 	}
@@ -1118,6 +1182,59 @@ func (r *reader) regions(sh *sheetIn, part *gofastcore.Part) []gofastcore.Block 
 	items = append(items, notes...)
 	items = append(items, drawn...)
 	return arrangeSheet(items)
+}
+
+// blanksIn calls yield with the index of each cell that shows nothing in
+// the rectangle of reg, in row order. The cells are in row order: a row's
+// cells left of the rectangle and those right of it are passed over in
+// one search each, so that a table costs no more than the rows it has.
+func (sh *sheetIn) blanksIn(reg *region, yield func(i int)) {
+	bl := sh.blanks
+	if len(bl) == 0 {
+		return
+	}
+	// seek gives the first cell from index from on that is at or after
+	// row and col.
+	seek := func(from, row, col int) int {
+		n, _ := slices.BinarySearchFunc(bl[from:], [2]int{row, col}, func(c sheetCell, at [2]int) int {
+			if d := int(c.row) - at[0]; d != 0 {
+				return d
+			}
+			return int(c.col) - at[1]
+		})
+		return from + n
+	}
+	for i := seek(0, reg.r0, reg.c0); i < len(bl) && int(bl[i].row) <= reg.r1; {
+		switch c := &bl[i]; {
+		case int(c.col) < reg.c0:
+			i = seek(i, int(c.row), reg.c0)
+		case int(c.col) > reg.c1:
+			i = seek(i, int(c.row)+1, reg.c0)
+		default:
+			yield(i)
+			i++
+		}
+	}
+}
+
+// lone gives the cells that show nothing that no table has given.
+func (sh *sheetIn) lone() []sheetCell {
+	n := 0
+	for _, g := range sh.given {
+		if !g {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]sheetCell, 0, n)
+	for i, g := range sh.given {
+		if !g {
+			out = append(out, sh.blanks[i])
+		}
+	}
+	return out
 }
 
 // The ranks of what stands at one cell, in the order they come there: a
@@ -1323,7 +1440,10 @@ func rowRuns(cells []sheetCell) []region {
 }
 
 // sheetTable writes a region as a table block, charging its cells. It
-// reports false if the budget ran out.
+// reports false if the budget ran out. The cells that show nothing in
+// its rectangle (sheetIn.blanks) give their entries, among those of its
+// other cells in row order, and take what they hold from the budget; the
+// table is otherwise as without them.
 func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bool {
 	h, w := reg.r1-reg.r0+1, reg.c1-reg.c0+1
 	need := gofastcore.BlockCost + gofastcore.CellCost*h*w
@@ -1333,6 +1453,10 @@ func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bo
 			need += len(m.formula) + len(m.value) + len(m.href)
 		}
 	}
+	sh.blanksIn(&reg, func(i int) {
+		m := sh.blanks[i].more
+		need += len(m.formula) + len(m.value) + len(m.href)
+	})
 	if !r.budget.Take(need) {
 		r.stop(textCut)
 		return false
@@ -1355,6 +1479,21 @@ func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bo
 		if m := c.more; m != nil {
 			t.Cells = append(t.Cells, gofastcore.CellDetail{Row: i, Col: j, Formula: m.formula, Type: m.typ, Value: m.value, Href: m.href})
 		}
+	}
+	had := len(t.Cells)
+	sh.blanksIn(&reg, func(i int) {
+		c := &sh.blanks[i]
+		sh.given[i] = true
+		t.Cells = append(t.Cells, gofastcore.CellDetail{Row: int(c.row) - reg.r0, Col: int(c.col) - reg.c0,
+			Formula: c.more.formula, Type: c.more.typ, Value: c.more.value, Href: c.more.href})
+	})
+	if len(t.Cells) > had && had > 0 {
+		slices.SortStableFunc(t.Cells, func(x, y gofastcore.CellDetail) int {
+			if x.Row != y.Row {
+				return x.Row - y.Row
+			}
+			return x.Col - y.Col
+		})
 	}
 	t.Merges = noOverlap(t.Merges, h, w)
 	// Print titles that are the first rows of the region (rows above it

@@ -11,13 +11,16 @@ import (
 )
 
 // Formulas stored without a result show nothing; one warning per sheet
-// says how many, and the formulas stay in Table.Cells.
+// says how many, and the formulas stay in Table.Cells. A formula whose
+// result the file states as text, and empty, has a result, the empty
+// string, and is not counted.
 func TestFormulaNoValue(t *testing.T) {
 	body := `<office:spreadsheet><table:table table:name="S">` +
 		`<table:table-row>` + cell("x") + `<table:table-cell table:formula="of:=A1*2"/>` +
 		`<table:table-cell table:formula="of:=1" table:number-columns-repeated="2"/>` +
 		`<table:table-cell office:value-type="float" office:value="0" table:formula="of:=0"/>` +
-		`<table:table-cell table:formula="of:=&quot;a&quot;"><text:p>a</text:p></table:table-cell></table:table-row>` +
+		`<table:table-cell table:formula="of:=&quot;a&quot;"><text:p>a</text:p></table:table-cell>` +
+		`<table:table-cell table:formula="of:=&quot;&quot;" office:value-type="string"/></table:table-row>` +
 		`</table:table><table:table table:name="T"><table:table-row>` +
 		`<table:table-cell office:value-type="float" office:value="3" table:formula="of:=1+2"/></table:table-row></table:table></office:spreadsheet>`
 	doc := extract(t, bodyDoc(t, sheetMIME, "", body), &gofastcore.Options{Cells: true})
@@ -28,14 +31,19 @@ func TestFormulaNoValue(t *testing.T) {
 	if len(doc.Parts[1].Warnings) != 0 {
 		t.Errorf("sheet with values: %+v", doc.Parts[1].Warnings)
 	}
+	// The cells that show nothing are kept apart from those that show
+	// something, so the formulas are in more than one table: x alone,
+	// the three without a result, 0 and a, the empty string.
 	n := 0
-	for _, c := range doc.Parts[0].Blocks[0].Table.Cells {
-		if c.Formula != "" {
-			n++
+	for _, b := range doc.Parts[0].Blocks {
+		for _, c := range b.Table.Cells {
+			if c.Formula != "" {
+				n++
+			}
 		}
 	}
-	if n != 5 {
-		t.Errorf("%d formulas in cells", n)
+	if len(doc.Parts[0].Blocks) != 4 || n != 6 {
+		t.Errorf("%d blocks, %d formulas in cells", len(doc.Parts[0].Blocks), n)
 	}
 }
 
