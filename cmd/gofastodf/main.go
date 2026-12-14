@@ -81,7 +81,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		parts    = flags.String("parts", "", "parts to read, by number: 3, or 2-5 (the body of a text document is part 1; sheets and slides count from 1)")
 		images   = flags.String("images", "meta", "pictures: meta (a block for each, with its place, size and alternative text), data (their bytes too) or none (no blocks; a picture's alternative text is kept as a note)")
 		spans    = flags.Bool("spans", false, "report bold, italic and the like, and links, as spans")
-		cells    = flags.Bool("cells", false, "report the formulas, types and stored values of spreadsheet cells")
+		cells    = flags.Bool("cells", false, "report what the cells of a spreadsheet hold besides what they show: formulas, types and stored values")
 		password = flags.String("password", "", "password of an encrypted file (AES with PBKDF2 or Argon2id, Blowfish), also tried on embedded documents")
 		maxCells = flags.Int64("max-cells", 0, "table cells kept from a document (0: the default, 20 million; -1: no limit)")
 		maxBytes = flags.Int64("max-decoded-bytes", 0, "decompressed bytes read from a file (0: the default, 2 GiB; -1: no limit)")
