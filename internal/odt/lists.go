@@ -45,11 +45,11 @@ func (c *counters) restart(level, start int) {
 }
 
 // listState carries numbering from one list to the next that continues
-// it.
+// it: by its identifier (text:continue-list), or as the list before of
+// the same list style (text:continue-numbering).
 type listState struct {
 	byID    listMap
 	byStyle listMap
-	last    *counters
 }
 
 func (l *listState) init() {
@@ -473,16 +473,20 @@ func (r *reader) list(c ctxt, dst *[]gofastcore.Block) {
 		case byID != nil:
 			l.count = byID
 		case r.attr(ns.Text, "continue-numbering") == "true":
+			// The numbering of the list before is continued if its
+			// numbering style is the same (ODF 1.3 part 3, section
+			// 19.786). The list before of the same style is the one
+			// continued, whatever lists of other styles stand between
+			// them, as LibreOffice numbers it; with none, the list
+			// starts its numbers, and never goes on from a list of
+			// another style.
 			var lost bool
 			l.count, lost = r.lists.byStyle.get(name)
 			missed = missed || lost
-			if l.count == nil {
-				l.count = r.lists.last
-			}
 		}
 		if missed {
 			// The list it continues was not remembered: its numbering
-			// starts again (or goes on from the list before).
+			// starts again.
 			r.lost(capListIDs, 1)
 		}
 		if l.count == nil {
@@ -492,7 +496,6 @@ func (r *reader) list(c ctxt, dst *[]gofastcore.Block) {
 			r.lists.byID.set(id, l.count)
 		}
 		r.lists.byStyle.set(name, l.count)
-		r.lists.last = l.count
 	}
 	depth := s.Depth()
 	for {
