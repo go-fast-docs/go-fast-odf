@@ -993,7 +993,12 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 		case item != nil:
 			b.Marker, b.Ordered = item.marker(r, paraName)
 			markerCut = item.cut
-		case !isHeader:
+		case !isHeader && ps.ListStyle == "":
+			// The outline style numbers the headings whose paragraph
+			// style names no list style (ODF 1.3 part 3, section
+			// 16.36). One whose style names a list style has no number
+			// outside a list: that style numbers paragraphs in a list
+			// (section 19.500), and LibreOffice shows none.
 			b.Marker, markerCut = r.outlineMarker(level, paraName)
 		}
 		if p.hasMarker {

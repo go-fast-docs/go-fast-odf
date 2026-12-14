@@ -19,19 +19,46 @@ import (
 type counters struct {
 	n       [10]int
 	started [10]bool
+	// headed is a level that has a paragraph with no number of its own
+	// (a list header's) and no item yet.
+	headed [10]bool
 }
 
-// next counts an item at level (from 1) and returns the counters.
-func (c *counters) next(level, start int) {
+// next counts an item at level (from 1), whose number starts at start.
+//
+// A level above it that has no item yet is passed over: the item is
+// deeper than the list's first item of that level (its text:list-item
+// holds only the list below). LibreOffice takes such a level as begun,
+// with its first number, so that the item that comes at that level
+// later has the second; ls gives the first number of each level. A
+// level whose list header has paragraphs is not passed over: the header
+// stands there, with no number, and the first item after it has the
+// first.
+func (c *counters) next(ls *style.ListStyle, level, start int) {
 	i := min(max(level, 1), 10) - 1
+	for j := range i {
+		if ls != nil && !c.started[j] && !c.headed[j] {
+			c.n[j] = ls.Level(j + 1).Start
+			c.started[j] = true
+		}
+	}
 	if !c.started[i] {
 		c.n[i] = start
 		c.started[i] = true
 	} else {
 		c.n[i]++
 	}
+	c.headed[i] = false
 	for j := i + 1; j < 10; j++ {
-		c.started[j] = false
+		c.started[j], c.headed[j] = false, false
+	}
+}
+
+// header says that a paragraph of a list header stands at level.
+func (c *counters) header(level int) {
+	i := min(max(level, 1), 10) - 1
+	if !c.started[i] {
+		c.headed[i] = true
 	}
 }
 
@@ -40,16 +67,16 @@ func (c *counters) restart(level, start int) {
 	c.n[i] = start - 1
 	c.started[i] = true
 	for j := i + 1; j < 10; j++ {
-		c.started[j] = false
+		c.started[j], c.headed[j] = false, false
 	}
 }
 
 // listState carries numbering from one list to the next that continues
-// it.
+// it: by its identifier (text:continue-list), or as the list before of
+// the same list style (text:continue-numbering).
 type listState struct {
 	byID    listMap
 	byStyle listMap
-	last    *counters
 }
 
 func (l *listState) init() {
@@ -197,7 +224,7 @@ func (it *itemCtx) marker(r *reader, para string) (string, bool) {
 		if it.start >= 0 {
 			l.count.restart(it.depth, it.start)
 		}
-		l.count.next(it.depth, start)
+		l.count.next(ls, it.depth, start)
 		it.label, it.cut = clean.LabelCut(r.formatNumber(ls, l.count, it.depth, lv, para))
 		return it.label, lv.Format != ""
 	}
@@ -473,16 +500,20 @@ func (r *reader) list(c ctxt, dst *[]gofastcore.Block) {
 		case byID != nil:
 			l.count = byID
 		case r.attr(ns.Text, "continue-numbering") == "true":
+			// The numbering of the list before is continued if its
+			// numbering style is the same (ODF 1.3 part 3, section
+			// 19.786). The list before of the same style is the one
+			// continued, whatever lists of other styles stand between
+			// them, as LibreOffice numbers it; with none, the list
+			// starts its numbers, and never goes on from a list of
+			// another style.
 			var lost bool
 			l.count, lost = r.lists.byStyle.get(name)
 			missed = missed || lost
-			if l.count == nil {
-				l.count = r.lists.last
-			}
 		}
 		if missed {
 			// The list it continues was not remembered: its numbering
-			// starts again (or goes on from the list before).
+			// starts again.
 			r.lost(capListIDs, 1)
 		}
 		if l.count == nil {
@@ -492,7 +523,6 @@ func (r *reader) list(c ctxt, dst *[]gofastcore.Block) {
 			r.lists.byID.set(id, l.count)
 		}
 		r.lists.byStyle.set(name, l.count)
-		r.lists.last = l.count
 	}
 	depth := s.Depth()
 	for {
@@ -560,6 +590,7 @@ func (r *reader) item(c ctxt, l *listCtx, it *itemCtx, dst *[]gofastcore.Block) 
 					}
 				} else {
 					use = &itemCtx{list: l, depth: l.depth, done: true}
+					l.count.header(l.depth)
 				}
 			}
 			r.paragraph(inner, local == "h", use, dst)
@@ -640,7 +671,7 @@ func (r *reader) outlineMarker(level int, para string) (string, bool) {
 	if lv.Kind != 'n' {
 		return "", false
 	}
-	r.outline.next(level, lv.Start)
+	r.outline.next(nil, level, lv.Start)
 	if lv.Format == "" {
 		return clean.LabelCut(lv.Prefix + lv.Suffix)
 	}
