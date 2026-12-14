@@ -1,0 +1,2 @@
+- **Breaking: the date a document was last printed is `Metadata.Extra["printed"]`; it was `Extra["print_date"]`.** `printed` is the one key the go-fast libraries give that date, so that a caller reads it the same from every format. The value is what it was, `meta:print-date` as the file writes it (`2026-03-04T14:30:00.123`, a date with no zone left with none), and `printed_by` is unchanged. A caller that reads `Extra["print_date"]` finds nothing there now and must read `Extra["printed"]`.
+  - New `TestMetadataPrinted`; it failed before the change.
