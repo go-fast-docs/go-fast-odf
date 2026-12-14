@@ -135,7 +135,9 @@ func ReadFrom(s *xmlscan.Scanner, res *Result) {
 		case space == ns.Meta && local == "creation-date":
 			m.Created = res.date(m, "creation-date", "meta:creation-date", value(s, res))
 		case space == ns.Meta && local == "print-date":
-			extra(m, "print_date", value(s, res))
+			// The key every go-fast library gives the last-printed date;
+			// its value is the date as the file writes it.
+			extra(m, "printed", value(s, res))
 		case space == ns.Meta && local == "printed-by":
 			extra(m, "printed_by", value(s, res))
 		case space == ns.Meta && local == "generator":

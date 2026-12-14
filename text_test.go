@@ -419,3 +419,22 @@ func TestExternalReferenceSeverity(t *testing.T) {
 		}
 	}
 }
+
+// TestMetadataPrinted checks the key of the last-printed date: "printed",
+// the one key the go-fast libraries give it, its value as the file writes
+// it (a date with no zone stays one), beside printed_by. The key was
+// "print_date".
+func TestMetadataPrinted(t *testing.T) {
+	data := textDoc(t, "", `<text:p>x</text:p>`, member{name: "meta.xml", data: metaXML(
+		`<meta:print-date>2026-03-04T14:30:00.123</meta:print-date><meta:printed-by>Ann Author</meta:printed-by>`)})
+	m := extract(t, data, nil).Metadata
+	if got := m.Extra["printed"]; got != "2026-03-04T14:30:00.123" {
+		t.Errorf(`Extra["printed"] = %q, want the date as written`, got)
+	}
+	if got := m.Extra["printed_by"]; got != "Ann Author" {
+		t.Errorf(`Extra["printed_by"] = %q`, got)
+	}
+	if _, ok := m.Extra["print_date"]; ok {
+		t.Errorf(`Extra["print_date"] is still given: %+v`, m.Extra)
+	}
+}

@@ -47,15 +47,15 @@ func TestNumber(t *testing.T) {
 		{4000, "I", false, "4000"},
 		{0, "i", false, "0"},
 	} {
-		if got := number(c.n, c.format, c.sync); got != c.want {
+		if got := (&reader{}).number(c.n, c.format, c.sync, ""); got != c.want {
 			t.Errorf("number(%d, %q, %v) = %q, want %q", c.n, c.format, c.sync, got, c.want)
 		}
 	}
 	// Letters are bounded however large the number a file asks for.
-	if got := number(math.MaxInt32, "a", true); len(got) != 64 {
+	if got := (&reader{}).number(math.MaxInt32, "a", true, ""); len(got) != 64 {
 		t.Errorf("synced letters for a huge number: %d of them", len(got))
 	}
-	if got := number(math.MaxInt, "a", false); len(got) > 64 {
+	if got := (&reader{}).number(math.MaxInt, "a", false, ""); len(got) > 64 {
 		t.Errorf("letters for a huge number: %d of them", len(got))
 	}
 }
@@ -79,8 +79,8 @@ func labels(ls *style.ListStyle, depths ...int) []string {
 			it.depth, it.start = -d, 5
 		}
 		l.depth = it.depth
-		m, ordered := it.marker()
-		if again, _ := it.marker(); again != m {
+		m, ordered := it.marker(&reader{}, "")
+		if again, _ := it.marker(&reader{}, ""); again != m {
 			out = append(out, "counted twice")
 		}
 		out = append(out, m+" "+strconv.FormatBool(ordered))

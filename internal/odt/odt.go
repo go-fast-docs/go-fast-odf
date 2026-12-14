@@ -47,6 +47,9 @@ type Config struct {
 	// Custom are the document's user-defined properties, which go first
 	// in the stored part.
 	Custom []meta.Property
+	// Language is the document's language (dc:language), the language
+	// of a label where no style states one.
+	Language string
 }
 
 // Result is what reading the document gave.
@@ -198,9 +201,18 @@ type reader struct {
 	modulesPast int                 // modules past the bound on them, not kept
 	scriptsRead map[string]bool     // the members read as the code of a text:script
 	unread      []gofastcore.Unread // content not read, by kind, in the order met
-	validations map[string]validation
-	dbRanges    []dbRange // database ranges with a header row
-	delOrder    []string  // deletion ids in document order
+	// The numbering formats not known (lists.go): those of the label
+	// being written, those of the labels given with how many numbers
+	// each, the numbers past the formats named, and, on a drawn page,
+	// the formats of each label given, by where its block is.
+	fmtPending     []string
+	unknownFormats []unknownFormat
+	otherFormats   int
+	pageLabels     map[labelAt][]string
+	docLang        string // the document's language (dc:language), "" if none
+	validations    map[string]validation
+	dbRanges       []dbRange // database ranges with a header row
+	delOrder       []string  // deletion ids in document order
 
 	seq int // counts block-level elements
 
@@ -238,6 +250,7 @@ func Read(ctx context.Context, pkg *odpkg.Package, set *style.Set, opts *gofastc
 		ctx: ctx, pkg: pkg, set: set, opts: opts, member: "content.xml",
 		budget:    gofastcore.TextBudgetFrom(ctx),
 		maxCells:  cfg.MaxCells,
+		docLang:   cfg.Language,
 		deletions: map[string]*deletion{},
 		usedDel:   map[string]bool{},
 		images:    map[string]imageInfo{},
@@ -343,6 +356,7 @@ func Read(ctx context.Context, pkg *odpkg.Package, set *style.Set, opts *gofastc
 	}
 	// One warning for all the kinds, worded as every go-fast library
 	// words it.
+	r.unreadFormats()
 	if msg := gofastcore.UnreadContentMessage(r.unread); msg != "" {
 		res.Warnings = append(res.Warnings, gofastcore.Warning{Code: gofastcore.WarnInputUnreadContent, Severity: gofastcore.SeverityWarning,
 			Message: msg})
@@ -908,8 +922,9 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 	s := &r.s
 	from := r.at // reading its content sets r.at again
 	ps := r.paraStyle()
-	var cuts int64     // of the anchor, said if the paragraph is given
-	markerCut := false // of the label given, said likewise
+	paraName := r.lastPara.name // the style's name, for the language of a label
+	var cuts int64              // of the anchor, said if the paragraph is given
+	markerCut := false          // of the label given, said likewise
 	anchor := cutLabel(r.attr(xmlscan.SpaceXML, "id"), &cuts)
 	level := 0
 	isHeader := false
@@ -976,10 +991,10 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 		b.Level = uint8(min(level, 6))
 		switch {
 		case item != nil:
-			b.Marker, b.Ordered = item.marker()
+			b.Marker, b.Ordered = item.marker(r, paraName)
 			markerCut = item.cut
 		case !isHeader:
-			b.Marker, markerCut = r.outlineMarker(level)
+			b.Marker, markerCut = r.outlineMarker(level, paraName)
 		}
 		if p.hasMarker {
 			b.Marker, markerCut = p.marker, p.markerCut // as the producer numbered it
@@ -989,9 +1004,9 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 		b.Level = uint8(min(item.depth, 255))
 		if p.hasMarker {
 			b.Marker, markerCut = p.marker, p.markerCut
-			_, b.Ordered = item.marker()
+			_, b.Ordered = item.marker(r, paraName)
 		} else {
-			b.Marker, b.Ordered = item.marker()
+			b.Marker, b.Ordered = item.marker(r, paraName)
 			markerCut = item.cut
 		}
 	case c.list != nil:
@@ -1011,11 +1026,18 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 	if !heading && !emptyLine {
 		r.thematicBreak(ps, b.Text == "" && len(p.after) == 0, dst)
 	}
+	if p.hasMarker || b.Text == "" {
+		// The producer's own label stands in place of the one written
+		// here, or the paragraph is not given.
+		r.labelWritten(nil)
+	}
 	switch {
 	case b.Text != "":
 		if !r.emit(dst, b) {
+			r.labelWritten(nil)
 			return
 		}
+		r.labelWritten(&b)
 		if markerCut {
 			cuts++
 		}
