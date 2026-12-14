@@ -257,6 +257,18 @@ var (
 		// A cell with empty paragraphs, which are empty lines of its text.
 		`<office:body><office:spreadsheet><table:table table:name="S"><table:table-row><table:table-cell><text:p/><text:p>a</text:p><text:p/><text:p>b<text:hidden-paragraph text:is-hidden="true"/></text:p><text:p/></table:table-cell>` +
 			`<table:table-cell><text:p/><text:p><text:hidden-paragraph text:is-hidden="true"/></text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body>`,
+		// Cells that show nothing and hold a formula (the empty string as
+		// its result, or no result): in a table, between two cells, in a
+		// hidden row, where a merge starts, and alone; and values whose
+		// displayed text is stated as nothing.
+		`<office:body><office:spreadsheet><table:table table:name="S"><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell table:formula="of:=&quot;&quot;" office:value-type="string"/>` +
+			`<table:table-cell><text:p>b</text:p></table:table-cell><table:table-cell/><table:table-cell table:formula="of:=Z9" table:number-columns-repeated="2"/></table:table-row>` +
+			`<table:table-row table:visibility="collapse"><table:table-cell table:formula="of:=A1"/><table:table-cell><text:p>c</text:p></table:table-cell>` +
+			`<table:table-cell table:formula="of:=B1" office:value-type="string" table:number-columns-spanned="2"/><table:covered-table-cell/></table:table-row>` +
+			`<table:table-row table:number-rows-repeated="3"><table:table-cell office:value-type="float" office:value="5"><text:p/></table:table-cell>` +
+			`<table:table-cell office:value-type="float" office:value="0" table:formula="of:=0"><text:p/></table:table-cell><table:table-cell table:formula="of:=&quot;&quot;"><text:p/></table:table-cell></table:table-row>` +
+			`<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="3"/><table:table-cell table:formula="of:=1" office:value-type="string"/></table:table-row>` +
+			`</table:table></office:spreadsheet></office:body>`,
 	}
 	slideSeeds = []string{
 		`<office:automatic-styles><style:style style:name="d" style:family="drawing-page"><style:drawing-page-properties presentation:visibility="hidden"/></style:style></office:automatic-styles>` +
