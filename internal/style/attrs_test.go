@@ -56,6 +56,7 @@ var attrSpace = [numAttrs]xmlscan.Space{
 	aHeader: ns.Presentation, aFooter: ns.Presentation, aDateTime: ns.Presentation, aPageNumber: ns.Presentation,
 	aLevel: ns.Text, aBullet: ns.Text, aFormat: ns.Style, aPrefix: ns.Style, aSuffix: ns.Style, aSync: ns.Style,
 	aStart: ns.Text, aDisplayLevels: ns.Text,
+	aLanguage: ns.FO, aCountry: ns.FO,
 }
 
 type ask struct {

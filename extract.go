@@ -329,7 +329,7 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 
 	lost := odt.Lost{MetaValues: int64(md.CutValues), Keywords: int64(md.Keywords), UserDefined: int64(md.UserDefined),
 		Labels: int64(md.CutNames + pkg.CutLabels()), Addresses: int64(md.CutAddresses)}
-	res, err := odt.Read(ctx, pkg, set, &o, odt.Config{MaxCells: gofastcore.ResolveLimit(e.MaxCells, DefaultMaxCells), Lost: lost, Custom: md.Custom})
+	res, err := odt.Read(ctx, pkg, set, &o, odt.Config{MaxCells: gofastcore.ResolveLimit(e.MaxCells, DefaultMaxCells), Lost: lost, Custom: md.Custom, Language: md.Metadata.Language})
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

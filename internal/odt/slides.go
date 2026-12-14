@@ -307,6 +307,7 @@ func (r *reader) slide(n int) (gofastcore.Part, slideUse) {
 		case space == ns.Draw:
 			class := r.attr(ns.Presentation, "class")
 			it := item{title: class == "title"}
+			clear(r.pageLabels) // those of this shape alone (labelRemoved)
 			r.drawing(c, &it.blocks)
 			for i := range it.blocks {
 				b := &it.blocks[i]
@@ -315,10 +316,12 @@ func (r *reader) slide(n int) (gofastcore.Part, slideUse) {
 				}
 				switch class {
 				case "title":
+					r.labelRemoved(b)
 					b.Kind, b.Level, b.Marker, b.Ordered = gofastcore.KindHeading, 1, "", false
 				case "subtitle":
 					// A subtitle is a heading of level 2, as go-fast-ooxml
 					// gives one.
+					r.labelRemoved(b)
 					b.Kind, b.Level, b.Marker, b.Ordered = gofastcore.KindHeading, 2, "", false
 				case "footer", "date-time", "page-number":
 					markerInText(b)
@@ -404,6 +407,7 @@ func (r *reader) notesPage(n int, use *slideUse) []gofastcore.Block {
 	r.page = pg
 	r.inNotes = true
 	defer func() { r.inNotes = false }()
+	clear(r.pageLabels) // those of this notes page alone (labelRemoved)
 	var items []item
 	var hf []gofastcore.Block
 	depth := s.Depth()
@@ -459,6 +463,7 @@ func (r *reader) notesPage(n int, use *slideUse) []gofastcore.Block {
 			// A list item's label is not given, as go-fast-ooxml gives a
 			// paragraph of speaker notes: its text, with its formatting.
 			r.budget.Return(int64(len(b.Marker)))
+			r.labelRemoved(&b)
 			b.Marker, b.Ordered = "", false
 			b.Kind, b.Level = gofastcore.KindNote, 0
 			b.Attrs = map[string]string{gofastcore.AttrNoteType: gofastcore.NoteSpeaker}

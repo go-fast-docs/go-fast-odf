@@ -72,8 +72,12 @@ type Style struct {
 	noBgObj   Tri        // On: the slide does not show its master's objects
 	hf        [NumHF]Tri // Off: the page does not show its header, footer, date or number
 	name      string
-	kind      Kind // what the name declares, once kindRead
-	kindRead  bool
+	// lang is the language the style's text properties state for its
+	// text: fo:language, with fo:country after a hyphen where there is
+	// one ("fr-CA"), as written; "" where the style states none.
+	lang     string
+	kind     Kind // what the name declares, once kindRead
+	kindRead bool
 }
 
 // The header and footer fields of a slide, a drawing's page or a notes
@@ -531,6 +535,12 @@ func (set *Set) Read(s *xmlscan.Scanner, sc Scope) error {
 			case "text-properties":
 				if cur != nil {
 					readText(s, &a, &cur.text)
+					if v, ok := a.get(s, aLanguage, ns.FO); ok && len(v) > 0 {
+						cur.lang = string(v)
+						if c, ok := a.get(s, aCountry, ns.FO); ok && len(c) > 0 && string(c) != "none" {
+							cur.lang += "-" + string(c)
+						}
+					}
 				}
 				// Only the attributes are read: what it holds (the
 				// complex colours LibreOffice writes) is not.
@@ -916,6 +926,8 @@ const (
 	aSync
 	aStart
 	aDisplayLevels
+	aLanguage
+	aCountry
 	numAttrs
 )
 
@@ -927,6 +939,7 @@ var attrLocal = [numAttrs]string{
 	"background-objects-visible", "visibility",
 	"display-header", "display-footer", "display-date-time", "display-page-number",
 	"level", "bullet-char", "num-format", "num-prefix", "num-suffix", "num-letter-sync", "start-value", "display-levels",
+	"language", "country",
 }
 
 // attrs holds where the attributes of the current start tag are, found
@@ -972,6 +985,10 @@ func (a *attrs) find(s *xmlscan.Scanner) {
 			k = aName
 		case "color":
 			k = aColor
+		case "country":
+			k = aCountry
+		case "language":
+			k = aLanguage
 		case "level":
 			k = aLevel
 		case "family":
@@ -1447,6 +1464,20 @@ func (set *Set) kindOf(sc Scope, name string) Kind {
 		}
 	}
 	return k
+}
+
+// ParaLanguage returns the language of the text of a paragraph in the
+// paragraph style of the given name, as the file tags it ("fr-CA"): the
+// one the style's text properties state (fo:language, with fo:country),
+// else that of the nearest style it inherits from that states one, else
+// the default paragraph style's; "" where none states one.
+func (set *Set) ParaLanguage(sc Scope, name string) string {
+	for _, st := range set.chain(sc, "paragraph", name) {
+		if st.lang != "" {
+			return st.lang
+		}
+	}
+	return ""
 }
 
 // List returns the list style of the given name.
