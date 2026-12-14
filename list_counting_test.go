@@ -123,3 +123,55 @@ func TestHeadingWithListStyleNotOutlineNumbered(t *testing.T) {
 		t.Errorf("\n got %s\nwant %s", got, want)
 	}
 }
+
+// TestLevelPassedOverTakesItsFirstNumber: a list item that holds only
+// the list below it has no number and takes none, but when the items
+// below come before the list has any item of its own at that level, the
+// level is taken as begun with its first number, as LibreOffice numbers
+// it, and the item that comes at that level later has the second. A
+// list header with a paragraph stands at its level, with no number, and
+// the first item after it has the first. The item after the level
+// passed over had the first number in every case.
+func TestLevelPassedOverTakesItsFirstNumber(t *testing.T) {
+	cont := `text:continue-numbering="true"`
+	header := func(content ...string) string {
+		return `<text:list-header>` + strings.Join(content, "") + `</text:list-header>`
+	}
+	styles := countingStyles + `<text:list-style style:name="S">` +
+		`<text:list-level-style-number text:level="1" style:num-format="1" style:num-suffix="." text:start-value="3"/>` +
+		`<text:list-level-style-number text:level="2" style:num-format="1" text:display-levels="2"/></text:list-style>`
+	for _, c := range []struct{ name, body, want string }{
+		{"the first item holds only a list",
+			list(`text:style-name="N"`, li(list(``, li(para), li(para))), li(para), li(para)),
+			"a) b) 2. 3."},
+		{"an item after the first holds only a list",
+			list(`text:style-name="N"`, li(para, list(``, li(para))), li(list(``, li(para))), li(para)),
+			"1. a) b) 2."},
+		{"two levels passed over",
+			list(`text:style-name="N"`, li(list(``, li(list(``, li(para), li(para))))), li(para, list(``, li(para)))),
+			"i. ii. 2. a)"},
+		{"the list that continues it goes on from the level passed over",
+			list(`text:style-name="N"`, li(list(``, li(list(``, li(para)))))) +
+				list(`text:style-name="N" `+cont, li(list(``, li(para), li(para)))) +
+				list(`text:style-name="N" `+cont, li(para)),
+			"i. b) c) 2."},
+		{"the level's first number is the one its style starts at",
+			list(`text:style-name="S"`, li(list(``, li(para), li(para))), li(para, list(``, li(para)))),
+			"3.1 3.2 4. 4.1"},
+		{"a list header with a paragraph is not passed over",
+			list(`text:style-name="N"`, header(para, list(``, li(para), li(para))), li(para), li(para)),
+			"_ a) b) 1. 2."},
+		{"a list header with no paragraph is",
+			list(`text:style-name="N"`, header(list(``, li(para))), li(para)),
+			"a) 2."},
+		{"a list in a table cell of an item counts for itself",
+			list(`text:style-name="N"`, li(para), li(`<table:table><table:table-column/><table:table-row><table:table-cell>`+
+				list(`text:style-name="N"`, li(list(``, li(para))), li(para))+
+				`</table:table-cell></table:table-row></table:table>`), li(para)),
+			"1. _ 2."},
+	} {
+		if got := labels(t, styles, c.body); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
+	}
+}

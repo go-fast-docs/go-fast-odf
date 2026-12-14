@@ -133,24 +133,24 @@ func TestListLabels(t *testing.T) {
 
 func TestCounters(t *testing.T) {
 	var c counters
-	c.next(1, 1)
-	c.next(2, 1)
-	c.next(2, 1)
+	c.next(nil, 1, 1)
+	c.next(nil, 2, 1)
+	c.next(nil, 2, 1)
 	if c.n[0] != 1 || c.n[1] != 2 {
 		t.Fatalf("%v", c.n)
 	}
-	c.next(1, 1)
+	c.next(nil, 1, 1)
 	if c.n[0] != 2 || c.started[1] {
 		t.Fatalf("an item above does not restart the level below: %v %v", c.n, c.started)
 	}
 	c.restart(1, 10)
-	c.next(1, 1)
+	c.next(nil, 1, 1)
 	if c.n[0] != 10 {
 		t.Fatalf("restart at 10 then next: %d", c.n[0])
 	}
 	// Depths outside 1..10 count at the nearest.
-	c.next(0, 7)
-	c.next(42, 4)
+	c.next(nil, 0, 7)
+	c.next(nil, 42, 4)
 	if c.n[0] != 11 || c.n[9] != 4 {
 		t.Fatalf("clamped depths: %v", c.n)
 	}
