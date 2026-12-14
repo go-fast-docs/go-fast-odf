@@ -84,3 +84,42 @@ func TestContinueNumberingSameStyle(t *testing.T) {
 		}
 	}
 }
+
+// TestHeadingWithListStyleNotOutlineNumbered: the outline style numbers
+// the headings whose paragraph style names no list style (ODF 1.3 part
+// 3, section 16.36), so a heading whose style names one, its own or one
+// it inherits, has no number from the outline style and takes none of
+// its numbers; and outside a list it has none from that list style
+// either, which is for paragraphs in a list (section 19.500). A style
+// that names the empty list style inherits none and is numbered. Every
+// such heading had the next number of the outline.
+func TestHeadingWithListStyleNotOutlineNumbered(t *testing.T) {
+	common := `<text:outline-style style:name="Outline">` +
+		`<text:outline-level-style text:level="1" style:num-format="1" style:num-suffix="."/>` +
+		`<text:outline-level-style text:level="2" style:num-format="1" text:display-levels="2"/>` +
+		`</text:outline-style>` +
+		`<style:style style:name="Listed" style:family="paragraph" style:list-style-name="N"/>` +
+		`<style:style style:name="Child" style:family="paragraph" style:parent-style-name="Listed"/>` +
+		`<style:style style:name="Freed" style:family="paragraph" style:parent-style-name="Listed" style:list-style-name=""/>`
+	h := func(level, style string) string {
+		if style != "" {
+			style = ` text:style-name="` + style + `"`
+		}
+		return `<text:h text:outline-level="` + level + `"` + style + `>x</text:h>`
+	}
+	text := h("1", "") + h("2", "") + h("1", "Listed") + h("2", "") + h("2", "Child") + h("1", "Freed") + h("2", "Listed") + h("2", "") +
+		list(`text:style-name="N"`, `<text:list-item>`+h("1", "Listed")+`</text:list-item>`, `<text:list-item>`+h("1", "")+`</text:list-item>`) +
+		h("1", "")
+	doc := extract(t, textDoc(t, countingStyles, text, member{name: "styles.xml", data: stylesXML(common, "", "")}), nil)
+	var out []string
+	for _, m := range markers(body(t, doc)) {
+		if m == "" {
+			m = "_"
+		}
+		out = append(out, m)
+	}
+	// In the list, both headings are items of it, numbered by its style.
+	if got, want := strings.Join(out, " "), "1. 1.1 _ 1.2 _ 2. _ 2.1 1. 2. 3."; got != want {
+		t.Errorf("\n got %s\nwant %s", got, want)
+	}
+}
