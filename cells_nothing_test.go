@@ -79,7 +79,7 @@ func TestCellDetailsOfCellsThatShowNothing(t *testing.T) {
 	}{
 		{"in a table", func(x string) string { return row(cell("a"), cell("b"), cell("c")) + row(num("1"), x, num("2")) },
 			[]string{`A1:C2 inferred [["a" "b" "c"] ["1" "" "2"]]`}, nil, []int{0},
-			[]string{`A1:C2 1,0 formula="of:=1" type= value=""`, `A1:C2 1,1 X`, `A1:C2 1,2 formula="of:=2" type= value=""`}},
+			[]string{`A1:C2 1,0 formula="of:=1" type=number value=""`, `A1:C2 1,1 X`, `A1:C2 1,2 formula="of:=2" type=number value=""`}},
 		{"alone", func(x string) string { return row(cell("a")) + skip(3) + row(gap(3), x) },
 			[]string{`A1 inferred [["a"]]`}, []string{`D5 inferred [[""]]`}, []int{0, -1},
 			[]string{`D5 0,0 X`}},
