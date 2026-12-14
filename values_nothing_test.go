@@ -47,7 +47,9 @@ func valueSheet(t *testing.T, rows string) []byte {
 // has no text, is not hidden, and with Options.Cells keeps its type and
 // value, apart from the cells that show something, so that the tables
 // are the same with the option and without. A cell with a value and no
-// paragraph shows its value, as before.
+// paragraph shows its value, as before. With Options.Cells every cell
+// that stores a number, a date, a time or a truth value has its type in
+// its entry, and its value only where its text does not show it in full.
 func TestValueShownAsNothing(t *testing.T) {
 	gap := `<table:table-cell/>`
 	skip := `<table:table-row><table:table-cell/></table:table-row>`
@@ -66,12 +68,13 @@ func TestValueShownAsNothing(t *testing.T) {
 	}{
 		{"the cells of the file, in a table", row(cell("a"), hiddenFive, cell("b")) + row(cell("c"), blankZero, cell("d")) + row(cell("e"), shownFive, cell("f")),
 			[]string{`A1:C3 inferred [["a" "5" "b"] ["c" "" "d"] ["e" "5" "f"]] hidden` + hidden(0, 1)}, nil,
-			[]string{`A1:C3 1,1 formula="" type=number value="0"`}},
+			[]string{`A1:C3 0,1 formula="" type=number value=""`, `A1:C3 1,1 formula="" type=number value="0"`, `A1:C3 2,1 formula="" type=number value=""`}},
 		{"the cells of the file, in a column", row(hiddenFive) + row(blankZero) + row(shownFive),
 			[]string{`A1 inferred [["5"]] hidden` + hidden(0, 0), `A3 inferred [["5"]]`}, map[int]string{1: `A2 inferred [[""]]`},
-			[]string{`A2 0,0 formula="" type=number value="0"`}},
+			[]string{`A1 0,0 formula="" type=number value=""`, `A2 0,0 formula="" type=number value="0"`, `A3 0,0 formula="" type=number value=""`}},
 		{"a value shown as nothing, alone", skip + row(gap, hiddenFive),
-			[]string{`B2 inferred [["5"]] hidden` + hidden(0, 0)}, nil, nil},
+			[]string{`B2 inferred [["5"]] hidden` + hidden(0, 0)}, nil,
+			[]string{`B2 0,0 formula="" type=number value=""`}},
 		{"a zero shown as nothing, alone", skip + row(gap, blankZero),
 			nil, map[int]string{0: `B2 inferred [[""]]`},
 			[]string{`B2 0,0 formula="" type=number value="0"`}},
@@ -80,26 +83,28 @@ func TestValueShownAsNothing(t *testing.T) {
 			[]string{`B1 0,0 formula="" type=number value="0"`}},
 		{"values with no paragraph", row(`<table:table-cell office:value-type="float" office:value="5"/>`, `<table:table-cell office:value-type="float" office:value="0"/>`,
 			`<table:table-cell table:style-name="ce1" office:value-type="float" office:value="7"/>`),
-			[]string{`A1:C1 inferred [["5" "0" "7"]]`}, nil, nil},
+			[]string{`A1:C1 inferred [["5" "0" "7"]]`}, nil,
+			[]string{`A1:C1 0,0 formula="" type=number value=""`, `A1:C1 0,1 formula="" type=number value=""`, `A1:C1 0,2 formula="" type=number value=""`}},
 		{"formulas", row(`<table:table-cell table:style-name="ce1" table:formula="of:=2+3" office:value-type="float" office:value="5"><text:p/></table:table-cell>`,
 			`<table:table-cell table:style-name="ce2" table:formula="of:=1-1" office:value-type="float" office:value="0"><text:p/></table:table-cell>`, cell("x")),
 			[]string{`A1 inferred [["5"]] hidden` + hidden(0, 0), `C1 inferred [["x"]]`}, map[int]string{1: `B1 inferred [[""]]`},
-			[]string{`A1 0,0 formula="of:=2+3" type= value=""`, `B1 0,0 formula="of:=1-1" type=number value="0"`}},
+			[]string{`A1 0,0 formula="of:=2+3" type=number value=""`, `B1 0,0 formula="of:=1-1" type=number value="0"`}},
 		{"a percentage, a currency and a number written 0.0, zero", row(`<table:table-cell office:value-type="percentage" office:value="0"><text:p/></table:table-cell>`,
 			`<table:table-cell office:value-type="currency" office:currency="EUR" office:value="0"><text:p/></table:table-cell>`,
 			`<table:table-cell office:value-type="float" office:value="0.0"><text:p/></table:table-cell>`,
 			`<table:table-cell office:value-type="float" office:value="-0.25"><text:p/></table:table-cell>`),
 			[]string{`D1 inferred [["-0.25"]] hidden` + hidden(0, 0)}, map[int]string{0: `A1:C1 inferred [["" "" ""]]`},
-			[]string{`A1:C1 0,0 formula="" type=number value="0"`, `A1:C1 0,1 formula="" type=number value="0"`, `A1:C1 0,2 formula="" type=number value="0.0"`}},
+			[]string{`A1:C1 0,0 formula="" type=number value="0"`, `A1:C1 0,1 formula="" type=number value="0"`, `A1:C1 0,2 formula="" type=number value="0.0"`, `D1 0,0 formula="" type=number value=""`}},
 		{"a date, a time and truth values", row(`<table:table-cell office:value-type="date" office:date-value="2026-03-04"><text:p/></table:table-cell>`,
 			`<table:table-cell office:value-type="time" office:time-value="PT14H30M00S"><text:p/></table:table-cell>`,
 			`<table:table-cell office:value-type="boolean" office:boolean-value="true"><text:p/></table:table-cell>`,
 			`<table:table-cell office:value-type="boolean" office:boolean-value="false"><text:p/></table:table-cell>`,
 			`<table:table-cell office:value-type="time" office:time-value="PT0S"><text:p/></table:table-cell>`),
 			[]string{`A1:E1 inferred [["2026-03-04" "14:30:00" "TRUE" "FALSE" "00:00:00"]] hidden header 0 merges [] display [{Row:0 Col:0 RowSpan:1 ColSpan:1 Display:hidden} {Row:0 Col:1 RowSpan:1 ColSpan:1 Display:hidden} {Row:0 Col:2 RowSpan:1 ColSpan:1 Display:hidden} {Row:0 Col:3 RowSpan:1 ColSpan:1 Display:hidden} {Row:0 Col:4 RowSpan:1 ColSpan:1 Display:hidden}]`}, nil,
-			[]string{`A1:E1 0,1 formula="" type=date value="PT14H30M00S"`, `A1:E1 0,2 formula="" type=bool value="true"`, `A1:E1 0,3 formula="" type=bool value="false"`, `A1:E1 0,4 formula="" type=date value="PT0S"`}},
+			[]string{`A1:E1 0,0 formula="" type=date value=""`, `A1:E1 0,1 formula="" type=date value="PT14H30M00S"`, `A1:E1 0,2 formula="" type=bool value="true"`, `A1:E1 0,3 formula="" type=bool value="false"`, `A1:E1 0,4 formula="" type=date value="PT0S"`}},
 		{"a cell a merge covers", row(cell("m", `table:number-columns-spanned="2"`), `<table:covered-table-cell office:value-type="float" office:value="5"><text:p/></table:covered-table-cell>`),
-			[]string{`A1:B1 inferred [["m" "5"]] hidden header 0 merges [{Row:0 Col:0 RowSpan:1 ColSpan:2}] display [{Row:0 Col:1 RowSpan:1 ColSpan:1 Display:hidden}]`}, nil, nil},
+			[]string{`A1:B1 inferred [["m" "5"]] hidden header 0 merges [{Row:0 Col:0 RowSpan:1 ColSpan:2}] display [{Row:0 Col:1 RowSpan:1 ColSpan:1 Display:hidden}]`}, nil,
+			[]string{`A1:B1 0,1 formula="" type=number value=""`}},
 		{"text, and text with nothing in it", row(`<table:table-cell office:value-type="string"><text:p/></table:table-cell>`, cell("t", `office:value-type="string"`), `<table:table-cell><text:p/></table:table-cell>`),
 			[]string{`B1 inferred [["t"]]`}, nil, nil},
 	}
@@ -144,7 +149,7 @@ func TestValueShownAsNothingInAFlatFile(t *testing.T) {
 		`<office:body><office:spreadsheet><table:table table:name="S">` + row(cell("a"), hiddenFive, blankZero, shownFive) + `</table:table></office:spreadsheet></office:body></office:document>`)
 	tables, details := sheetTables(extract(t, data, &gofastcore.Options{Cells: true}))
 	want := []string{`A1:B1 inferred [["a" "5"]] hidden header 0 merges [] display [{Row:0 Col:1 RowSpan:1 ColSpan:1 Display:hidden}]`, `C1 inferred [[""]]`, `D1 inferred [["5"]]`}
-	if strings.Join(tables, "\n") != strings.Join(want, "\n") || strings.Join(details, "\n") != `C1 0,0 formula="" type=number value="0"` {
+	if strings.Join(tables, "\n") != strings.Join(want, "\n") || strings.Join(details, "\n") != `A1:B1 0,1 formula="" type=number value=""`+"\n"+`C1 0,0 formula="" type=number value="0"`+"\n"+`D1 0,0 formula="" type=number value=""` {
 		t.Errorf("tables %q, details %q", tables, details)
 	}
 }

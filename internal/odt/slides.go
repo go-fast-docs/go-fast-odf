@@ -784,7 +784,7 @@ func (r *reader) addMasters(parts []gofastcore.Part, uses []slideUse, noSlide *g
 		p.Warnings = slices.DeleteFunc(p.Warnings, func(w gofastcore.Warning) bool {
 			return w.Code == gofastcore.WarnPartNoText || w.Code == gofastcore.WarnPartImageOnly
 		})
-		tellEmpty(p, u.what, u.pics+m.pics, len(r.heldHits[p.Number]) > 0)
+		tellEmpty(p, u.what, u.pics+m.pics, len(r.heldHits[p.Number]) > 0, 0)
 		p.Finish()
 	}
 	// A master no slide was given: what was lost of it goes on the

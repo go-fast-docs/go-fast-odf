@@ -32,7 +32,11 @@ type sheetCell struct {
 	rows, cols int32 // spans, at least 1
 	text       string
 	hidden     gofastcore.Display
-	more       *cellMore
+	// typ is the kind of value the cell stores, for its entry in
+	// Table.Cells (Options.Cells). It is here and not in cellMore, as
+	// every cell that stores a number, a date or a truth value has it.
+	typ  gofastcore.CellType
+	more *cellMore
 }
 
 // heldCell is what a sheetCell takes in memory, in bytes.
@@ -40,7 +44,6 @@ const heldCell = int64(unsafe.Sizeof(sheetCell{}))
 
 type cellMore struct {
 	formula string
-	typ     gofastcore.CellType
 	value   string
 	href    string
 }
@@ -67,6 +70,11 @@ type sheetIn struct {
 	choices map[string]*[4]int // validation name -> bounds of the cells that use it
 	order   []string
 	noValue int64 // formula cells with no stored result
+	// loneSplit is how many areas of cells that show nothing were
+	// written as one table per run of cells, where no area of the other
+	// cells was: table.region_split is then said after the sheet has
+	// been told what it holds (sheet).
+	loneSplit int
 	// The rows of table:table-header-rows (print titles), from and to
 	// inclusive; hdrTo < hdrFrom when there are none.
 	hdrFrom, hdrTo int
@@ -434,7 +442,18 @@ func (r *reader) sheet(n int) gofastcore.Part {
 		part.Blocks = append(part.Blocks, sh.extra...)
 	}
 	r.finish(&part, "sheet")
+	if sh.loneSplit > 0 {
+		// Said after part.no_text is decided, which is for a part with
+		// no other warning: this one is of the tables of cells that show
+		// nothing, which only Options.Cells gives, and the decision is
+		// the same with the option and without.
+		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTableRegionSplit, regionSplit(sh.loneSplit))
+	}
 	return part
+}
+
+func regionSplit(n int) string {
+	return fmt.Sprintf("%d areas of thinly spread cells were written as one table per run of cells in a row", n)
 }
 
 // sheetBody reads the children of a table or of a group of rows or
@@ -652,15 +671,24 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 		var more cellMore
 		if r.opts.Cells {
 			more.formula, formulaCut = clean.Bounded(formula, maxValue)
-			more.typ, more.value = cellType(vt), value
-			// A value whose type is text or one core does not name (a
-			// value-type the file makes up) says nothing more than the
-			// text: core's CellDetail has a value only with its type. A
-			// formula that shows nothing and whose result is text keeps
+			c.typ, more.value = cellType(vt), value
+			// The type is the kind of value the cell stores, given for
+			// every cell whose office:value-type states a number, a date,
+			// a time or a truth value, as go-fast-ooxml and go-fast-msbin
+			// give it; the value only where the text does not show it in
+			// full (core's CellDetail). A value whose type is text or one
+			// core does not name (a value-type the file makes up) says
+			// nothing more than the text, and has neither. Nor has a cell
+			// with a value type, no value and no text: it stores nothing.
+			// A formula that shows nothing and whose result is text keeps
 			// its type, text, as go-fast-msbin gives it for the empty
 			// string: nothing else says that the file states a result.
-			if more.typ == 0 || !textResult && (more.typ == gofastcore.CellText || more.value == text) {
-				more.typ, more.value = 0, ""
+			switch {
+			case textResult:
+			case c.typ == 0, c.typ == gofastcore.CellText, value == "" && text == "":
+				c.typ, more.value = 0, ""
+			case value == text:
+				more.value = ""
 			}
 		}
 		if r.opts.Spans {
@@ -985,7 +1013,7 @@ type lastStyle struct {
 // details (a formula, a value, a link) or notes that stand in it. Cells
 // in the sheet and cells past its bounds are judged by it alike.
 func holds(c *sheetCell, rest []gofastcore.Block) bool {
-	return c.text != "" || c.more != nil || len(rest) > 0
+	return c.text != "" || c.typ != 0 || c.more != nil || len(rest) > 0
 }
 
 // showsNoValue gives the text and the reasons of a cell with a stored
@@ -1041,7 +1069,7 @@ func showsNoValue(vt, value, text string, spans []gofastcore.Span, hid gofastcor
 // with no value type and an empty paragraph): its entry has the formula
 // and no type, as the file gives none.
 func showsNothing(c *sheetCell) bool {
-	return c.text == "" && c.more != nil && c.rows == 1 && c.cols == 1
+	return c.text == "" && (c.typ != 0 || c.more != nil) && c.rows == 1 && c.cols == 1
 }
 
 func cellType(vt string) gofastcore.CellType {
@@ -1191,14 +1219,25 @@ func (r *reader) regions(sh *sheetIn, part *gofastcore.Part) []gofastcore.Block 
 	// rule the other cells do, apart from those cells, so that the other
 	// tables are as they would be without them (go-fast-msbin's grid does
 	// the same). Each stands among the sheet's blocks at its first cell.
+	//
+	// They are not text the sheet shows: r.nothing counts their tables,
+	// so that the sheet is told what it holds (tellEmpty: part.no_text,
+	// part.image_only) as it is without Options.Cells, where it has none
+	// of them.
+	shown, shownSplit := len(tables), split
 	if lone := sh.lone(); len(lone) > 0 {
 		sh.blanks, sh.given = nil, nil
-		if !tablesOf(lone) {
+		ok := tablesOf(lone)
+		r.nothing = len(tables) - shown
+		if !ok {
 			return tables
 		}
 	}
-	if split > 0 {
-		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTableRegionSplit, fmt.Sprintf("%d areas of thinly spread cells were written as one table per run of cells in a row", split))
+	switch {
+	case shownSplit > 0:
+		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTableRegionSplit, regionSplit(split))
+	case split > 0:
+		sh.loneSplit = split
 	}
 	items := make([]sheetItem, 0, len(tables)+len(sh.notes)+len(sh.order))
 	for i := range tables {
@@ -1500,15 +1539,21 @@ func rowRuns(cells []sheetCell) []region {
 func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bool {
 	h, w := reg.r1-reg.r0+1, reg.c1-reg.c0+1
 	need := gofastcore.BlockCost + gofastcore.CellCost*h*w
+	entries := 0 // the entries of Table.Cells, made in one piece
 	for _, c := range reg.cells {
 		need += len(c.text)
 		if m := c.more; m != nil {
 			need += len(m.formula) + len(m.value) + len(m.href)
+			entries++
+		} else if c.typ != 0 {
+			entries++
 		}
 	}
 	sh.blanksIn(&reg, func(i int) {
-		m := sh.blanks[i].more
-		need += len(m.formula) + len(m.value) + len(m.href)
+		if m := sh.blanks[i].more; m != nil {
+			need += len(m.formula) + len(m.value) + len(m.href)
+		}
+		entries++
 	})
 	if !r.budget.Take(need) {
 		r.stop(textCut)
@@ -1517,6 +1562,9 @@ func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bo
 	t := &gofastcore.Table{Rows: make([][]string, h)}
 	for i := range t.Rows {
 		t.Rows[i] = make([]string, w)
+	}
+	if entries > 0 {
+		t.Cells = make([]gofastcore.CellDetail, 0, entries)
 	}
 	var all gofastcore.Display
 	for _, c := range reg.cells {
@@ -1529,16 +1577,16 @@ func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bo
 		if rs, cs := min(int(c.rows), h-i), min(int(c.cols), w-j); rs*cs > 1 {
 			t.Merges = append(t.Merges, gofastcore.Merge{Row: i, Col: j, RowSpan: rs, ColSpan: cs})
 		}
-		if m := c.more; m != nil {
-			t.Cells = append(t.Cells, gofastcore.CellDetail{Row: i, Col: j, Formula: m.formula, Type: m.typ, Value: m.value, Href: m.href})
+		if d, ok := c.detail(i, j); ok {
+			t.Cells = append(t.Cells, d)
 		}
 	}
 	had := len(t.Cells)
 	sh.blanksIn(&reg, func(i int) {
 		c := &sh.blanks[i]
 		sh.given[i] = true
-		t.Cells = append(t.Cells, gofastcore.CellDetail{Row: int(c.row) - reg.r0, Col: int(c.col) - reg.c0,
-			Formula: c.more.formula, Type: c.more.typ, Value: c.more.value, Href: c.more.href})
+		d, _ := c.detail(int(c.row)-reg.r0, int(c.col)-reg.c0)
+		t.Cells = append(t.Cells, d)
 	})
 	if len(t.Cells) > had && had > 0 {
 		slices.SortStableFunc(t.Cells, func(x, y gofastcore.CellDetail) int {
@@ -1571,6 +1619,17 @@ func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bo
 	*out = append(*out, gofastcore.Block{Kind: gofastcore.KindTable, Origin: gofastcore.OriginInferred, Table: t, Display: all,
 		Loc: gofastcore.Location{Range: rangeRef(reg.r0, reg.c0, reg.r1, reg.c1)}})
 	return true
+}
+
+// detail gives a cell's entry for Table.Cells, at row and col of its
+// table, and whether it has one: the type of the value it stores, and
+// what cellMore holds.
+func (c *sheetCell) detail(row, col int) (gofastcore.CellDetail, bool) {
+	d := gofastcore.CellDetail{Row: row, Col: col, Type: c.typ}
+	if m := c.more; m != nil {
+		d.Formula, d.Value, d.Href = m.formula, m.value, m.href
+	}
+	return d, c.typ != 0 || c.more != nil
 }
 
 // noOverlap drops merges that overlap one before them, on a grid of the

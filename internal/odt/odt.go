@@ -185,6 +185,9 @@ type reader struct {
 	// storedPics counts the pictures of the stored part: those of the
 	// master pages no slide uses (storedMaster).
 	storedPics int
+	// nothing is how many blocks of the part in hand are a sheet's tables
+	// of cells that show nothing (regions, tellEmpty).
+	nothing int
 	// marked is set once a note is marked ofPicture.
 	marked      bool
 	unreadNamed []UnreadPicture
@@ -475,8 +478,8 @@ func (r *reader) finish(part *gofastcore.Part, what string) {
 	} else {
 		r.sayLost(part, nil)
 	}
-	tellEmpty(part, what, r.pics, held)
-	r.pics = 0
+	tellEmpty(part, what, r.pics, held, r.nothing)
+	r.pics, r.nothing = 0, 0
 	part.Finish()
 }
 
@@ -497,11 +500,20 @@ func (r *reader) finish(part *gofastcore.Part, what string) {
 // of a part that bounds cut (limit.exceeded, or held: what was lost is
 // said later) or that failed, where text may be missing; part.no_text,
 // as before, only of a part with no other warning.
-func tellEmpty(part *gofastcore.Part, what string, pics int, held bool) {
+//
+// nothing is how many of the part's blocks are a sheet's tables of cells
+// that show nothing (regions), which Options.Cells gives: they are not
+// text the sheet shows, so the sheet is told what it holds as it is
+// without the option, where it has none of them.
+func tellEmpty(part *gofastcore.Part, what string, pics int, held bool, nothing int) {
+	other := 0 // blocks that are not a picture's
 	for i := range part.Blocks {
 		if b := &part.Blocks[i]; b.Kind != gofastcore.KindImage && !pictureNote(b) {
-			return
+			other++
 		}
+	}
+	if other > nothing {
+		return
 	}
 	switch {
 	case held || part.Has(gofastcore.WarnLimitExceeded) || part.Has(gofastcore.WarnPartFailed):
@@ -509,7 +521,7 @@ func tellEmpty(part *gofastcore.Part, what string, pics int, held bool) {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnPartImageOnly, "1 image, no text")
 	case pics > 1:
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnPartImageOnly, strconv.Itoa(pics)+" images, no text")
-	case len(part.Blocks) == 0 && len(part.Warnings) == 0:
+	case len(part.Blocks) == nothing && len(part.Warnings) == 0:
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "the "+what+" has no text and no images")
 	}
 }

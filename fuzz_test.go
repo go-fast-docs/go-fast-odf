@@ -92,6 +92,31 @@ func fuzzExtract(t *testing.T, data []byte, opts *gofastcore.Options) {
 			}
 		}
 	}
+	if opts.Cells {
+		// What a part is said to hold (part.no_text, part.image_only) is
+		// what it shows, which Options.Cells does not change: a sheet's
+		// tables of cells that show nothing are not text of the sheet.
+		o := *opts
+		o.Cells = false
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		plain, err := e.Extract(ctx, bytes.NewReader(data), int64(len(data)), &o)
+		if ctx.Err() != nil {
+			t.Fatalf("without cell details, took more than 10s")
+		}
+		if err == nil && !cut(doc) && !cut(plain) {
+			if len(doc.Parts) != len(plain.Parts) {
+				t.Fatalf("%d parts with cell details, %d without", len(doc.Parts), len(plain.Parts))
+			}
+			for i := range doc.Parts {
+				for _, code := range []string{gofastcore.WarnPartNoText, gofastcore.WarnPartImageOnly} {
+					if a, b := doc.Parts[i].Has(code), plain.Parts[i].Has(code); a != b {
+						t.Fatalf("part %d: %s %v with cell details, %v without", doc.Parts[i].Number, code, a, b)
+					}
+				}
+			}
+		}
+	}
 	// A flat file's places are in it, naming no stream.
 	if bytes.HasPrefix(data, []byte("<office:document")) {
 		for _, p := range doc.Parts {
