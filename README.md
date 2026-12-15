@@ -39,12 +39,14 @@ gofastodf [flags] file-or-directory...
   -format json|markdown|text   -parts 2-5   -images meta|data|none   -password P
   -spans  -cells  -unused-masters  -furniture  -stored[=kinds]  -part-markers  -loc-markers  -children[=separate]
   -exclude-display[=reasons]
-  -max-cells N  -max-decoded-bytes N  -max-text-bytes N  -o file  -quiet  -version
+  -max-cells N  -max-decoded-bytes N  -max-text-bytes N  -timeout D  -o file  -quiet  -version
 ```
 
 A directory stands for the files in it and below it whose names end in `.odt`, `.ott`, `.odm`, `.ods`, `.ots`, `.odp`, `.otp`, `.odg`, `.otg`, `.fodt`, `.fods`, `.fodp` or `.fodg` (in any case), LibreOffice's `.~lock.` files left out; other files in it are not read, `.otm` and `.oth` among them. A file named on the command line is read whatever its name. With one input the JSON is indented (unless `-children=separate` makes more than one document of it); with several, each document is one line.
 
 Documents go to standard output; warnings of severity error go to standard error; the exit status is 1 if any input could not be read, 2 for a usage error. `-password` is also tried on embedded documents. `-unused-masters` sets `Options.UnusedMasters` (off by default): the master pages of a presentation or drawing that no slide or page uses are read, into the stored part as `master` (see [How a presentation maps](#how-a-presentation-maps)). `-version` prints the module version the command was built from.
+
+`-timeout` is the longest one file may take, with the files embedded in it (a duration such as `10s`; 30s by default, `0` for no limit): one that takes longer fails with a line that names it and the limit, nothing of it is written, and the next is read.
 
 The command reads embedded documents: an object whose media type is one of the OpenDocument formats this library reads (`application/vnd.oasis.opendocument.text`, `-spreadsheet`, `-presentation`, `-graphics`, their templates, master and web variants and flat forms) is extracted with this library, as deep as core's `Limits.MaxDepth` (default 4) allows. Anything else (an OLE object, for one) is listed in `Children` with `child.unsupported` and not read: the umbrella command `gofast` of [go-fast](https://github.com/go-fast-docs/go-fast) reads documents with files of other formats in them.
 
@@ -213,6 +215,8 @@ Codes for the events below are shared by every go-fast library (go-fast-core v0.
 ## Errors
 
 `ErrMalformed` (not a zip archive, no `content.xml`, archive too damaged, input that cannot be read), `ErrUnsupported` (not OpenDocument, including a package whose media type is not OpenDocument's and whose `content.xml` has no OpenDocument body; a kind not read, as listed under "Not read"; an encryption this version does not decrypt), `ErrPasswordRequired` (encrypted, no password), `ErrWrongPassword` (the checksum or authentication tag does not match the password given), `ErrLimitExceeded` (also: the manifest asks for more key-derivation work than the caps below), `ErrNoPartsSelected`. When `Extract` fails because its input could not be read, `errors.Is` finds both `ErrMalformed` and the reader's own error; when the context is done, the error is the context's.
+
+The library sets no limit of time of its own: a program sets one by giving `Extract` a context with a deadline (`context.WithTimeout`), and a service that reads untrusted files must.
 
 ## Encryption
 
