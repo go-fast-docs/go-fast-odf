@@ -217,9 +217,15 @@ func (r *reader) row(c ctxt, t *tableIn, header bool) {
 			styleName = t.colStyles[width]
 		}
 		inner := ctxt{hidden: c.hidden}
-		var content []gofastcore.Block
+		// The cell's blocks are read into the reader's buffer, which a
+		// table in the cell does not share (it finds none), and are
+		// done with once flattened.
+		content := r.cellBlocks
+		r.cellBlocks = nil
 		r.blocks(inner, &content)
 		text, spans, hid, rest := r.flatten(content, false, false)
+		clear(content)
+		r.cellBlocks = content[:0]
 		if text != "" && styleName != "" {
 			// What the cell's style declares (text:display, no ink).
 			cs := r.cellStyle(nil, styleName)
@@ -253,7 +259,7 @@ func (r *reader) row(c ctxt, t *tableIn, header bool) {
 	}
 	l := r.loc(from)
 	row.from, row.length = l.Offset, l.Length
-	t.rows = append(t.rows, row)
+	t.rows = append(room(t.rows), row)
 	// The rows held until the table is made are bounded by what they
 	// take from the text budget at the least, against what is left of
 	// it, so that a table of many rows does not hold more than the
@@ -264,6 +270,18 @@ func (r *reader) row(c ctxt, t *tableIn, header bool) {
 	if r.budget != nil && int64(r.held)+r.heldRows > r.budget.Left() {
 		t.full = true
 	}
+}
+
+// room gives s room for one more, growing it to twice its size where
+// append grows a long slice by a quarter, so that a slice of many
+// entries read one by one (the rows of a table, the slides of a
+// presentation) leaves fewer copies of itself behind as garbage: about
+// as much as it holds, against four times as much.
+func room[T any](s []T) []T {
+	if len(s) < cap(s) {
+		return s
+	}
+	return append(make([]T, 0, max(2*cap(s), 8)), s...)
 }
 
 // need is what the row takes from the text budget at the least, as it
@@ -308,7 +326,17 @@ func (r *reader) buildTable(t *tableIn) (gofastcore.Block, bool) {
 		t.given = 0
 		return gofastcore.Block{}, false
 	}
-	tb := &gofastcore.Table{Rows: [][]string{}}
+	// The rows given, as many as the budget left can hold at
+	// RowCost each, are made once.
+	n := int64(0)
+	for _, row := range rows {
+		n += int64(row.repeat)
+	}
+	n = max(min(n, r.budget.Left()/gofastcore.RowCost+1), 0)
+	if r.maxCells >= 0 {
+		n = min(n, r.maxCells/int64(width)+1)
+	}
+	tb := &gofastcore.Table{Rows: make([][]string, 0, n), RowLocs: make([]gofastcore.Location, 0, n)}
 	var hiddenAll gofastcore.Display
 	headerDone := false
 	type span struct{ row, col, rows, cols int }

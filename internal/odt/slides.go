@@ -177,13 +177,13 @@ func (r *reader) presentation(serr error) []gofastcore.Part {
 				s.Skip()
 				p := gofastcore.Part{Kind: kind, Number: n}
 				p.Finish()
-				parts = append(parts, p)
-				uses = append(uses, slideUse{})
+				parts = append(room(parts), p)
+				uses = append(room(uses), slideUse{})
 				continue
 			}
 			p, u := r.slide(n)
-			parts = append(parts, p)
-			uses = append(uses, u)
+			parts = append(room(parts), p)
+			uses = append(room(uses), u)
 		}
 		serr = s.Err()
 		if serr == nil && !r.stopped && r.ctx.Err() == nil {

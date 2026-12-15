@@ -35,6 +35,12 @@ import (
 // table to be made, and are read only while what they will take of the
 // budget is left (tableIn.held). Reading every row held some 700 MiB
 // under either limit.
+//
+// What limittest counts as held is the heap, garbage not yet collected
+// included, so these checks hold at any setting of the collector only
+// if the reader leaves little garbage: with GOGC=off what is held is all
+// that was allocated. They pass at the default, GOGC=5 and GOGC=off
+// (the most allocated: 220 MiB of the 288 allowed at 16 MiB).
 func TestTextLimitRows(tt *testing.T) {
 	for _, c := range []struct {
 		name string

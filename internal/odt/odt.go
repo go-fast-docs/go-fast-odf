@@ -231,7 +231,7 @@ type reader struct {
 	rowCells   []sheetCell        // sheetRow's buffer of a row's cells
 	cellStyles cellStyles         // the cell styles resolved last (cellStyle)
 	lastPara   lastStyle          // the last paragraph style resolved (paraStyle)
-	cellBlocks []gofastcore.Block // sheetRow's buffer of a cell's blocks
+	cellBlocks []gofastcore.Block // sheetRow's and row's buffer of a cell's blocks, taken while in use
 
 	// A text document's body (textBody) is read into body; spill moves
 	// what body holds to spilled from time to time, so that the body is
