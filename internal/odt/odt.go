@@ -73,8 +73,10 @@ type Result struct {
 	// Active counts the active content of the body by kind: scripts,
 	// links and fields that run macros, event handlers, DDE connections.
 	Active Actives
-	// Removed counts the control characters removed from the text.
-	Removed int
+	// Cleaned counts what cleaning did to the text: the control
+	// characters removed, and the code points from U+0080 to U+009F read
+	// as windows-1252 characters or replaced by U+FFFD.
+	Cleaned clean.Counts
 	// External counts the references to files or addresses outside the
 	// document by kind; Warnings has their input.external_reference.
 	External Refs
@@ -128,9 +130,10 @@ type reader struct {
 
 	stopped  bool
 	limitMsg string
-	removed  int
-	clamped  int
-	tracked  bool
+	// cleaned counts what cleaning did to the text read (Result.Cleaned).
+	cleaned clean.Counts
+	clamped int
+	tracked bool
 
 	maxCells int64
 	cells    int64
@@ -166,7 +169,7 @@ type reader struct {
 	handout *handoutPage
 	// decls are a presentation's header, footer and date declarations,
 	// by name (fieldHeader, fieldFooter, fieldDateTime).
-	decls [3]map[string]string
+	decls [3]map[string]*declText
 
 	deletions map[string]*deletion
 	usedDel   map[string]bool
@@ -312,8 +315,9 @@ func Read(ctx context.Context, pkg *odpkg.Package, set *style.Set, opts *gofastc
 	r.events(set.Active.Events, set.Active.EventsPast, nil)
 	r.lost(capModules, int64(set.Active.ModulesPast+r.modulesPast))
 	r.macros(append(set.Active.Modules, r.bodyModules...))
-	// Said with those removed from the metadata, in one warning.
-	res.Removed = r.removed
+	// Said with what cleaning did to the metadata, in one warning of
+	// each code.
+	res.Cleaned = r.cleaned
 	// What the metadata and manifest lost, with what the body lost that
 	// belongs to no part: one warning per bound.
 	r.lost(capMetaValue, cfg.Lost.MetaValues)
@@ -859,7 +863,7 @@ func (r *reader) userFields() {
 		value := ""
 		for _, a := range []string{"string-value", "value", "date-value", "time-value", "boolean-value"} {
 			if v, ok := s.Attr(ns.Office, a); ok {
-				value, _ = clean.String(v, clean.Prose)
+				value = r.plain(v)
 				break
 			}
 		}

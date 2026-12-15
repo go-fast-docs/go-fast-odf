@@ -361,8 +361,9 @@ func (r *reader) formula(sub *xmlscan.Scanner, c ctxt, dst *[]gofastcore.Block) 
 		text = text[:maxFormula]
 		m.cut = true
 	}
-	text, _ = clean.String([]byte(text), clean.Prose)
-	star, _ := clean.String(m.starmath, clean.Prose)
+	text, cleaned := clean.StringCounts([]byte(text), clean.Prose)
+	star, n := clean.StringCounts(m.starmath, clean.Prose)
+	cleaned.Add(n)
 	attrs := map[string]string{gofastcore.AttrNotation: gofastcore.NotationPlain}
 	if star != "" {
 		attrs["starmath"] = star
@@ -373,6 +374,7 @@ func (r *reader) formula(sub *xmlscan.Scanner, c ctxt, dst *[]gofastcore.Block) 
 	if text == "" {
 		return
 	}
+	r.cleaned.Add(cleaned)
 	if m.cut {
 		r.lost(capFormula, 1)
 	}
@@ -572,7 +574,7 @@ func (r *reader) chart(sub *xmlscan.Scanner, c ctxt, name string, dst *[]gofastc
 		case sub.Space() == ns.Chart && string(sub.Local()) == "axis":
 			dim = attrOf(sub, ns.Chart, "dimension")
 		case sub.Space() == ns.Chart && string(sub.Local()) == "title":
-			t, _ := clean.String(sub.AppendText(nil), clean.Prose)
+			t := r.plain(sub.AppendText(nil))
 			switch {
 			case sub.Depth() > depth+1 && dim == "x" && axisX == "":
 				axisX = cutLabel(t, &cuts)
@@ -587,7 +589,7 @@ func (r *reader) chart(sub *xmlscan.Scanner, c ctxt, name string, dst *[]gofastc
 			inHeader = true
 		case sub.Space() == ns.Table && string(sub.Local()) == "table-row":
 			n := asked(attrOf(sub, ns.Table, "number-rows-repeated"))
-			row, lostCols, cut := chartRow(sub)
+			row, lostCols, cut := r.chartRow(sub)
 			kept := min(n, int64(maxChartRows-len(rows)))
 			for range kept {
 				rows = append(rows, row)
@@ -654,7 +656,7 @@ func (r *reader) chart(sub *xmlscan.Scanner, c ctxt, name string, dst *[]gofastc
 // chartRow reads the cells of a row of a chart's table, and counts the
 // cells with text past the last column kept and the cells kept that were
 // cut.
-func chartRow(sub *xmlscan.Scanner) (row []string, lost, cut int64) {
+func (r *reader) chartRow(sub *xmlscan.Scanner) (row []string, lost, cut int64) {
 	depth := sub.Depth()
 	for {
 		k := sub.Next()
@@ -665,7 +667,7 @@ func chartRow(sub *xmlscan.Scanner) (row []string, lost, cut int64) {
 			continue
 		}
 		n := asked(attrOf(sub, ns.Table, "number-columns-repeated"))
-		v, _ := clean.String(sub.AppendText(nil), clean.Prose)
+		v := r.plain(sub.AppendText(nil))
 		kept := min(n, int64(maxChartCols-len(row)))
 		if len(v) > maxFormula {
 			// Cut where the bound is; a character split there becomes

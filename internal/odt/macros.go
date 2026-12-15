@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-fast-docs/go-fast-core"
-	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/odpkg"
 	"github.com/go-fast-docs/go-fast-odf/internal/style"
@@ -113,8 +112,7 @@ func (r *reader) scriptFile(name, lang string, read Act) {
 		data = data[:n]
 		r.lost(capScriptCode, 1)
 	}
-	code, removed := clean.String(data, clean.Verbatim)
-	r.removed += removed
+	code := r.verbatim(data)
 	code = strings.Trim(code, "\r\n")
 	if strings.TrimSpace(code) == "" {
 		return
@@ -204,8 +202,7 @@ func (r *reader) moduleFailed(err error) {
 
 // storeModule gives a module's code as a code block of the stored part.
 func (r *reader) storeModule(m style.Module) {
-	code, removed := clean.String([]byte(m.Code), clean.Verbatim)
-	r.removed += removed
+	code := r.verbatim([]byte(m.Code))
 	code = strings.Trim(code, "\r\n")
 	if strings.TrimSpace(code) == "" {
 		return

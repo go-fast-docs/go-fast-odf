@@ -573,8 +573,7 @@ func (r *reader) item(c ctxt, l *listCtx, it *itemCtx, dst *[]gofastcore.Block) 
 		space, local := s.Space(), string(s.Local())
 		switch {
 		case space == ns.Text && local == "number":
-			v, _ := clean.String(s.AppendText(nil), clean.Prose)
-			given, givenCut = clean.LabelCut(v)
+			given, givenCut = clean.LabelCut(r.plain(s.AppendText(nil)))
 		case space == ns.Text && (local == "p" || local == "h"):
 			var use *itemCtx
 			if first {
@@ -643,8 +642,7 @@ func (r *reader) numberedParagraph(c ctxt, dst *[]gofastcore.Block) {
 		}
 		switch {
 		case s.Space() == ns.Text && string(s.Local()) == "number":
-			v, _ := clean.String(s.AppendText(nil), clean.Prose)
-			given, givenCut = clean.LabelCut(v)
+			given, givenCut = clean.LabelCut(r.plain(s.AppendText(nil)))
 		case s.Space() == ns.Text && (string(s.Local()) == "p" || string(s.Local()) == "h"):
 			ps := r.paraStyle()
 			it.useParagraph(r, &ps)

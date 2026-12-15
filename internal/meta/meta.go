@@ -30,8 +30,10 @@ type Result struct {
 	// names (language, generator, authors, property names) cut at the
 	// length of a label, addresses cut at the length of an address.
 	CutValues, Keywords, UserDefined, CutNames, CutAddresses int
-	// Removed counts control characters removed.
-	Removed int
+	// Cleaned counts what cleaning did to the values given: the control
+	// characters removed, and the code points from U+0080 to U+009F read
+	// as windows-1252 characters or replaced by U+FFFD.
+	Cleaned clean.Counts
 	// Refresh is the address an auto-reload element tells a reader to
 	// load, or "".
 	Refresh string
@@ -233,8 +235,8 @@ func value(s *xmlscan.Scanner, res *Result) string {
 		text = text[:n]
 		res.CutValues++
 	}
-	v, removed := clean.String(text, clean.Prose)
-	res.Removed += removed
+	v, n := clean.StringCounts(text, clean.Prose)
+	res.Cleaned.Add(n)
 	return v
 }
 

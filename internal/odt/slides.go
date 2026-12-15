@@ -97,17 +97,25 @@ func (r *reader) decl(local string) {
 	}
 	name := r.attr(ns.Presentation, "name")
 	current := r.attr(ns.Presentation, "source") == "current-date"
-	text, removed := clean.String(s.AppendText(nil), clean.Prose)
-	r.removed += removed
-	if current {
-		text = ""
+	var d declText
+	if !current {
+		d.text, d.cleaned = clean.StringCounts(s.AppendText(nil), clean.Prose)
 	}
 	if r.decls[i] == nil {
-		r.decls[i] = map[string]string{}
+		r.decls[i] = map[string]*declText{}
 	}
 	if _, dup := r.decls[i][name]; !dup && len(r.decls[i]) < maxDecls {
-		r.decls[i][name] = text
+		r.decls[i][name] = &d
 	}
+}
+
+// declText is the text of a header, footer or date declaration, and what
+// cleaning did to it, counted (Result.Cleaned) once a slide or notes page
+// names the declaration, and only then: counted says it was.
+type declText struct {
+	text    string
+	cleaned clean.Counts
+	counted bool
 }
 
 // declsOf gives the header, footer and date the current element (a
@@ -117,7 +125,13 @@ func (r *reader) declsOf() [numFields]string {
 	var f [numFields]string
 	for i, a := range [...]string{"use-header-name", "use-footer-name", "use-date-time-name"} {
 		if name, ok := r.s.Attr(ns.Presentation, a); ok {
-			f[i] = r.decls[i][string(name)]
+			if d := r.decls[i][string(name)]; d != nil {
+				f[i] = d.text
+				if !d.counted {
+					r.cleaned.Add(d.cleaned)
+					d.counted = true
+				}
+			}
 		}
 	}
 	return f

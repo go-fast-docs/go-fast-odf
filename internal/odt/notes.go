@@ -97,8 +97,7 @@ func (r *reader) note(p *para, ru run) {
 			if label == "" {
 				label = string(v)
 			}
-			marker, _ = clean.String([]byte(label), clean.Prose)
-			marker, markerCut = clean.LabelCut(marker)
+			marker, markerCut = clean.LabelCut(r.plain([]byte(label)))
 		case "note-body":
 			r.blocks(ctxt{hidden: reasons(&ru) & gofastcore.DisplayHidden}, &body)
 		}

@@ -407,8 +407,14 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 	if msg := gofastcore.ActiveContentMessage(active.Items()); msg != "" {
 		warn(gofastcore.SeverityInfo, gofastcore.WarnInputActiveContent, msg)
 	}
-	if n := md.Removed + res.Removed; n > 0 {
-		warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, controlsMessage(n, md.Removed, res.Removed))
+	// What cleaning did to the text and to the document properties, one
+	// warning of each code, in the words every library uses.
+	if msg := gofastcore.ControlCharactersRemovedMessage(md.Cleaned.Removed+res.Cleaned.Removed, cleanedWhere(res.Cleaned.Removed, md.Cleaned.Removed)); msg != "" {
+		warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, msg)
+	}
+	if msg := gofastcore.C1ReadAsWindows1252Message(md.Cleaned.Mapped+res.Cleaned.Mapped, md.Cleaned.Replaced+res.Cleaned.Replaced,
+		cleanedWhere(res.Cleaned.Mapped+res.Cleaned.Replaced, md.Cleaned.Mapped+md.Cleaned.Replaced)); msg != "" {
+		warn(gofastcore.SeverityWarning, gofastcore.WarnTextC1ReadAsWindows1252, msg)
 	}
 	// The metadata's instruction to reload from an address is one more
 	// reference, in the one warning the content's have, or alone.
@@ -543,20 +549,17 @@ func wrap(err error) error {
 	return fmt.Errorf("gofastodf: %s: %w", clean.Label(err.Error()), shared)
 }
 
-// controlsMessage says that n control characters were removed, from the
-// document properties (meta of them) and from the text (text of them).
-func controlsMessage(n, meta, text int) string {
-	what := "the text"
+// cleanedWhere says where the characters a warning about cleaning counts
+// were: text of them in the text, meta of them in the document
+// properties, each number given where both have some.
+func cleanedWhere(text, meta int) string {
 	switch {
 	case meta > 0 && text > 0:
-		what = fmt.Sprintf("the text (%d) and the document properties (%d)", text, meta)
+		return fmt.Sprintf("the text (%d) and the document properties (%d)", text, meta)
 	case meta > 0:
-		what = "the document properties"
+		return "the document properties"
 	}
-	if n == 1 {
-		return "1 control character with no meaning as text was removed from " + what
-	}
-	return fmt.Sprintf("%d control characters with no meaning as text were removed from %s", n, what)
+	return "the text"
 }
 
 // damagedMessage says which streams could not be read to their end.
