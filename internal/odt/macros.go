@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/odpkg"
 	"github.com/go-fast-docs/go-fast-odf/internal/style"
@@ -104,15 +105,24 @@ func (r *reader) scriptFile(name, lang string, read Act) {
 	}
 	r.act(read)
 	size := int64(len(data))
+	cut := false
 	if len(data) > style.MaxCode {
 		n := style.MaxCode
 		for n > 0 && !utf8.RuneStart(data[n]) {
 			n--
 		}
 		data = data[:n]
-		r.lost(capScriptCode, 1)
+		cut = true
 	}
 	code := r.verbatim(data)
+	if len(code) > style.MaxCode {
+		// The bound is on the code as given: cleaning can write more
+		// bytes than it read (a code point from U+0080 to U+009F).
+		code, cut = charset.CutUTF8(code, style.MaxCode), true
+	}
+	if cut {
+		r.lost(capScriptCode, 1)
+	}
 	code = strings.Trim(code, "\r\n")
 	if strings.TrimSpace(code) == "" {
 		return
@@ -203,6 +213,13 @@ func (r *reader) moduleFailed(err error) {
 // storeModule gives a module's code as a code block of the stored part.
 func (r *reader) storeModule(m style.Module) {
 	code := r.verbatim([]byte(m.Code))
+	if len(code) > style.MaxCode {
+		// The bound is on the code as given, as in scriptFile.
+		code = charset.CutUTF8(code, style.MaxCode)
+		if !m.Cut {
+			r.lost(capMacro, 1)
+		}
+	}
 	code = strings.Trim(code, "\r\n")
 	if strings.TrimSpace(code) == "" {
 		return

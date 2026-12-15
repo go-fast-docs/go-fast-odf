@@ -6,9 +6,11 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
@@ -217,6 +219,7 @@ func (res *Result) name(s string) string {
 // value reads the text of the current element, bounded, cleaned.
 func value(s *xmlscan.Scanner, res *Result) string {
 	var text []byte
+	cut := false
 	depth := s.Depth()
 	for {
 		k := s.Next()
@@ -234,9 +237,18 @@ func value(s *xmlscan.Scanner, res *Result) string {
 		}
 		text = text[:n]
 		res.CutValues++
+		cut = true
 	}
 	v, n := clean.StringCounts(text, clean.Prose)
 	res.Cleaned.Add(n)
+	if len(v) > MaxValueBytes {
+		// The bound is on the value as given: cleaning can write more
+		// bytes than it read (a code point from U+0080 to U+009F).
+		v = strings.TrimRightFunc(charset.CutUTF8(v, MaxValueBytes), unicode.IsSpace)
+		if !cut {
+			res.CutValues++
+		}
+	}
 	return v
 }
 

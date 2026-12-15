@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/oleobject"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -361,9 +362,16 @@ func (r *reader) formula(sub *xmlscan.Scanner, c ctxt, dst *[]gofastcore.Block) 
 		text = text[:maxFormula]
 		m.cut = true
 	}
+	// The bound is on the text as given: cleaning can write more bytes
+	// than it read (a code point from U+0080 to U+009F, a character
+	// split at the bound), and what it wrote past the bound is cut too.
 	text, cleaned := clean.StringCounts([]byte(text), clean.Prose)
 	star, n := clean.StringCounts(m.starmath, clean.Prose)
 	cleaned.Add(n)
+	if len(text) > maxFormula || len(star) > maxFormula {
+		text, star = charset.CutUTF8(text, maxFormula), charset.CutUTF8(star, maxFormula)
+		m.cut = true
+	}
 	attrs := map[string]string{gofastcore.AttrNotation: gofastcore.NotationPlain}
 	if star != "" {
 		attrs["starmath"] = star
@@ -670,9 +678,9 @@ func (r *reader) chartRow(sub *xmlscan.Scanner) (row []string, lost, cut int64) 
 		v := r.plain(sub.AppendText(nil))
 		kept := min(n, int64(maxChartCols-len(row)))
 		if len(v) > maxFormula {
-			// Cut where the bound is; a character split there becomes
-			// U+FFFD.
-			v, _ = clean.String([]byte(v[:maxFormula]), clean.Prose)
+			// Cut where the bound is, between characters: the bound is
+			// on the text as given.
+			v = charset.CutUTF8(v, maxFormula)
 			cut = satAdd(cut, kept)
 		}
 		for range kept {

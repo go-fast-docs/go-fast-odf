@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-odf/internal/meta"
 )
 
 // The characters go-fast-core writes for code points from U+0080 to
@@ -177,6 +178,34 @@ func gives(doc *gofastcore.Document, want string) bool {
 		}
 	}
 	return false
+}
+
+// A bound of the library's own is on the text as given: a value of the
+// document properties that cleaning writes longer than it read is cut
+// to the bound, and said to be cut.
+func TestC1WithinBounds(t *testing.T) {
+	// 30,000 code points U+0080: 60,000 bytes read, within the bound,
+	// and 90,000 bytes written.
+	doc := extract(t, textDoc(t, "", "<text:p>x</text:p>",
+		member{name: "meta.xml", data: metaXML("<dc:description>" + strings.Repeat("\u0080", 30000) + "</dc:description>")}), nil)
+	got := doc.Metadata.Extra["description"]
+	if len(got) == 0 || len(got) > meta.MaxValueBytes || strings.Trim(got, euro) != "" {
+		t.Errorf("the value is %d bytes, want euro signs within %d", len(got), meta.MaxValueBytes)
+	}
+	saysOnce(t, doc, -1, "metadata values longer than 65536 bytes were cut there")
+	// So is a formula's text: 60,000 bytes read, within its bound, and
+	// 90,000 written.
+	doc = extract(t, textDoc(t, "", `<text:p><draw:frame><draw:object><math:math><math:mi>`+strings.Repeat("\u0080", 30000)+`</math:mi></math:math></draw:object></draw:frame></text:p>`), nil)
+	var formula string
+	for _, b := range body(t, doc) {
+		if b.Kind == gofastcore.KindFormula {
+			formula = b.Text
+		}
+	}
+	if len(formula) == 0 || len(formula) > 64<<10 || strings.Trim(formula, euro) != "" {
+		t.Errorf("the formula is %d bytes, want euro signs within %d", len(formula), 64<<10)
+	}
+	saysOnce(t, doc, 0, "formula text longer than 65536 bytes was cut there")
 }
 
 // Only text that is given is counted: a list of values no cell offers and
