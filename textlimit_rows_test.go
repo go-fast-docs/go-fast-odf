@@ -10,6 +10,21 @@ import (
 	"github.com/go-fast-docs/go-fast-core/limittest"
 )
 
+// skipRows skips the tests of tables of millions of rows with -short, and
+// under the race detector: it makes them ten times slower, half a minute of
+// the suite, and has nothing to find in them, each table being read on
+// one goroutine. CI runs them, at both limits, in a step of their own
+// without it.
+func skipRows(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("reads tables of two million rows")
+	}
+	if limittest.Race {
+		t.Skip("reads tables of two million rows on one goroutine: run without -race")
+	}
+}
+
 // A table of many small rows takes its rows from the text budget, in
 // every reader of tables: go-fast-core's limittest.CheckRows reads two
 // million rows of one empty cell, of one cell of one byte and of no cell
@@ -41,7 +56,10 @@ import (
 // if the reader leaves little garbage: with GOGC=off what is held is all
 // that was allocated. They pass at the default, GOGC=5 and GOGC=off
 // (the most allocated: 220 MiB of the 288 allowed at 16 MiB).
+//
+// It is not run under the race detector (skipRows).
 func TestTextLimitRows(tt *testing.T) {
+	skipRows(tt)
 	for _, c := range []struct {
 		name string
 		mime string
@@ -78,8 +96,10 @@ func TestTextLimitRows(tt *testing.T) {
 // each reader that gives details: a sheet's cells with Options.Cells
 // (rows of numbers, each with its type as a detail and no string), and
 // the cells of a text document's table that are links, with
-// Options.Spans (each with its address as a detail).
+// Options.Spans (each with its address as a detail). It is not run under
+// the race detector (skipRows).
 func TestTextLimitDetails(tt *testing.T) {
+	skipRows(tt)
 	for _, c := range []struct {
 		name       string
 		mime       string

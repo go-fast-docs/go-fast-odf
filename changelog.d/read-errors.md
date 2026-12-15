@@ -1,0 +1,4 @@
+- **A failed read reports its cause and `ErrMalformed`.** When the input cannot be read (a disk or a connection that fails), `errors.Is` and `errors.As` find the reader's own error in the error `Extract` returns, beside `gofastcore.ErrMalformed`; it was in the message only. The message is the same, but where the failed read made the package look cut short or of another kind: it has the reader's error in place of that. When the read fails because the context is done, the error is the context's alone, where it was `ErrMalformed`. It is so in every library of the series.
+  - A read that fails once the package's directory is read, or the start of a flat file, is damage to what it was in, as before: what was read is given, with a warning.
+  - New `TestReadError`; it failed before the change.
+- **Pins go-fast-core v0.9.2 (from v0.9.1)**, which holds the collector at its default settings while a limit test measures. Nothing the library uses changed.

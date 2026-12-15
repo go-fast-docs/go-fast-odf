@@ -155,8 +155,8 @@ var mimeOf = map[string]string{
 // its content), never from a file name. An error wraps one of the
 // gofastcore errors:
 //
-//   - ErrMalformed: neither a zip archive nor XML, or a package too
-//     damaged to read.
+//   - ErrMalformed: neither a zip archive nor XML, a package too
+//     damaged to read, or input that cannot be read.
 //   - ErrUnsupported: a zip archive or XML document that is not
 //     OpenDocument; an OpenDocument file of a kind this version does not
 //     read (charts, formulas, images, databases, the
@@ -172,16 +172,27 @@ var mimeOf = map[string]string{
 //   - ErrLimitExceeded: the input is larger than Limits.MaxInputBytes, or
 //     a limit was reached before anything could be read.
 //   - ErrNoPartsSelected: Options.Parts selects none of the parts.
+//
+// When Extract fails because r could not be read, errors.Is finds both
+// ErrMalformed and r's own error; when ctx is done, the error is the
+// context's.
 func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts *gofastcore.Options) (*gofastcore.Document, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if r == nil {
+		return nil, fmt.Errorf("gofastodf: no input to read: %w", gofastcore.ErrMalformed)
+	}
+	in := &input{r: r}
+	doc, err := e.extract(ctx, in, size, opts)
+	return doc, in.explain(ctx, err)
+}
+
+// extract is Extract, of an input there is.
+func (e *Extractor) extract(ctx context.Context, r *input, size int64, opts *gofastcore.Options) (*gofastcore.Document, error) {
 	var o gofastcore.Options
 	if opts != nil {
 		o = *opts
-	}
-	if r == nil {
-		return nil, fmt.Errorf("gofastodf: no input to read: %w", gofastcore.ErrMalformed)
 	}
 	if limit := gofastcore.ResolveLimit(o.Limits.MaxInputBytes, DefaultMaxInputBytes); size > limit {
 		return nil, fmt.Errorf("gofastodf: input is %d bytes, limit is %d: %w", size, limit, gofastcore.ErrLimitExceeded)
