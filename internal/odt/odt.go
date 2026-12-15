@@ -1183,15 +1183,19 @@ func (r *reader) storedLoc(from int64) gofastcore.Location {
 // memberLoc is the place of the bytes from from to end of a stream of
 // the package, for a block of the stored part: the stream is named
 // unless the file is flat, whose streams are the file itself. A name
-// that cannot be given as a path (gofastcore.PathOK) gives no place,
-// since the offsets would not be in the source.
+// with a control character is named as gofastcore.PathEscape writes it
+// ("Scripts/a%01.js"), which gofastcore.PathUnescape gives back. A name
+// that cannot be given as a path even so (gofastcore.PathOK: one that is
+// not valid UTF-8) gives no place, since the offsets would not be in the
+// source.
 func (r *reader) memberLoc(member string, from, end int64) gofastcore.Location {
 	l := gofastcore.Location{Offset: from, Length: max(end-from, 0)}
 	if !r.pkg.Flat() {
-		if !gofastcore.PathOK(member) {
+		path := gofastcore.PathEscape(member)
+		if !gofastcore.PathOK(path) {
 			return gofastcore.Location{}
 		}
-		l.Path = member
+		l.Path = path
 	}
 	return l
 }
