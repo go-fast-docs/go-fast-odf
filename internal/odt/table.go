@@ -376,7 +376,7 @@ func (r *reader) buildTable(t *tableIn) (gofastcore.Block, bool) {
 	for i, row := range rows {
 		for rep := 0; rep < row.repeat && !cut; rep++ {
 			if r.maxCells >= 0 && r.cells+int64(width) > r.maxCells {
-				r.stop("the limit on table cells was reached; the document is cut off there")
+				r.stop("the limit on table cells (Extractor.MaxCells) was reached; the document is cut off there")
 				cut = true
 				t.given = i + min(rep, 1) // a row given once is given
 				break
