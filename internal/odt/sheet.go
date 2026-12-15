@@ -57,6 +57,12 @@ type span struct {
 
 type sheetIn struct {
 	cells []sheetCell
+	// read are the counts of the text and values read in each cell that
+	// has any (reader.inText); readAt finds them by the cell's place, and
+	// a table made marks those of its cells given: a cell no table gives
+	// is not counted (unreadCells).
+	read   []cellCounts
+	readAt map[[2]int32]int
 	// blanks are the cells that show nothing and hold something
 	// (showsNothing), in row order, kept apart from cells so that the
 	// tables are the same with them and without; given says which a
@@ -445,6 +451,7 @@ func (r *reader) sheet(n int) gofastcore.Part {
 	row := 0
 	r.sheetBody(sh, &row, name)
 	part.Blocks = r.regions(sh, &part)
+	r.unreadCells(sh)
 	if sh.noValue > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTableFormulaNoValue, strconv.FormatInt(sh.noValue, 10)+" formulas are stored without a result; their cells are empty")
 	}
@@ -599,6 +606,7 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 			continue
 		}
 		covered := string(s.Local()) == "covered-table-cell"
+		mark := r.inText // what the cell's text and value add (sheetIn.read)
 		// The cell's attributes, in one pass over them; what they hold
 		// is the scanner's until the next token, and is taken before the
 		// cell's content is read.
@@ -660,6 +668,7 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 				text = strings.ToUpper(value)
 			}
 			r.cleaned.Add(valueCleaned)
+			r.inText.Add(valueCleaned)
 			valueCleaned = clean.Counts{}
 		}
 		if statedEmpty {
@@ -706,6 +715,7 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 			}
 			if more.value != "" {
 				r.cleaned.Add(valueCleaned)
+				r.inText.Add(valueCleaned)
 			}
 		}
 		if r.opts.Spans {
@@ -719,6 +729,13 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 		if more != (cellMore{}) {
 			m := more // on the heap only when the cell has more
 			c.more = &m
+		}
+		if n := subCounts(r.inText, mark); n != (clean.Counts{}) {
+			if past {
+				r.notGiven(n) // left out
+			} else {
+				sh.read = append(sh.read, cellCounts{row: top, col: col, n: n})
+			}
 		}
 		if past {
 			switch {
@@ -1197,6 +1214,42 @@ func rangeRef(r0, c0, r1, c1 int) string {
 	return cellRef(r0, c0) + ":" + cellRef(r1, c1)
 }
 
+// cellCounts are the counts of the text read in the cell at row, col.
+type cellCounts struct {
+	row, col int
+	n        clean.Counts
+	given    bool
+}
+
+// givenCells marks given the counts of the cells of a table made.
+func (sh *sheetIn) givenCells(cells []sheetCell) {
+	if len(sh.read) == 0 {
+		return
+	}
+	if sh.readAt == nil {
+		sh.readAt = make(map[[2]int32]int, len(sh.read))
+		for i, c := range sh.read {
+			sh.readAt[[2]int32{int32(c.row), int32(c.col)}] = i
+		}
+	}
+	for _, c := range cells {
+		if i, ok := sh.readAt[[2]int32{c.row, c.col}]; ok {
+			sh.read[i].given = true
+		}
+	}
+}
+
+// unreadCells takes off the counts of the cells that no table made
+// gives: those a limit left out.
+func (r *reader) unreadCells(sh *sheetIn) {
+	for _, c := range sh.read {
+		if !c.given {
+			r.notGiven(c.n)
+		}
+	}
+	sh.read, sh.readAt = nil, nil
+}
+
 // region is a rectangle of a sheet written as one table.
 type region struct {
 	r0, c0, r1, c1 int
@@ -1215,6 +1268,7 @@ func (r *reader) regions(sh *sheetIn, part *gofastcore.Part) []gofastcore.Block 
 			return false
 		}
 		rects = append(rects, region{r0: reg.r0, c0: reg.c0, r1: reg.r1, c1: reg.c1})
+		sh.givenCells(reg.cells)
 		return true
 	}
 	split := 0

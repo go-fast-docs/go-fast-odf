@@ -97,9 +97,9 @@ func (r *reader) add(p *para, ru *run, b []byte, m blocktext.Mode) {
 	} else {
 		p.t.Append(b, m)
 	}
-	r.cleaned.Removed += p.t.Removed - before.Removed
-	r.cleaned.Mapped += p.t.Mapped - before.Mapped
-	r.cleaned.Replaced += p.t.Replaced - before.Replaced
+	n := clean.Counts{Removed: p.t.Removed - before.Removed, Mapped: p.t.Mapped - before.Mapped, Replaced: p.t.Replaced - before.Replaced}
+	r.cleaned.Add(n)
+	r.inText.Add(n)
 }
 
 // text appends character data, white space collapsed as OpenDocument

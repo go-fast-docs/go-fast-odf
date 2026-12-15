@@ -59,6 +59,26 @@ type tableIn struct {
 	// past those read are not read.
 	held int64
 	full bool
+	// read are the counts of the text read in each row that has any
+	// (reader.inText), so that a row not given is not counted.
+	read []rowCounts
+}
+
+// rowCounts are the counts of the text read in row i of a table.
+type rowCounts struct {
+	i int
+	n clean.Counts
+}
+
+// unreadRows takes off the counts of the rows of t from the first not
+// given on (all, with from 0, for a table not given).
+func (r *reader) unreadRows(t *tableIn, from int) {
+	for _, rc := range t.read {
+		if rc.i >= from {
+			r.notGiven(rc.n)
+		}
+	}
+	t.read = nil
 }
 
 func repeat(s string) int { return int(min(asked(s), maxRepeat)) }
@@ -107,6 +127,7 @@ func (r *reader) namedTable(c ctxt, fallback string, inFrame bool, dst *[]gofast
 	t.loc = r.loc(from)
 	r.heldRows -= t.held
 	if r.stopped {
+		r.unreadRows(t, 0)
 		return
 	}
 	// A table whose rows the budget left could not hold is made of the
@@ -117,7 +138,13 @@ func (r *reader) namedTable(c ctxt, fallback string, inFrame bool, dst *[]gofast
 			r.stop(textCut)
 		}
 	}()
-	if b, ok := r.buildTable(t); ok {
+	b, ok := r.buildTable(t)
+	if ok {
+		r.unreadRows(t, t.given)
+	} else {
+		r.unreadRows(t, 0) // no table: its cells' text is not given
+	}
+	if ok {
 		if name != "" {
 			b.Attrs = map[string]string{gofastcore.AttrName: name}
 			r.lost(capLabel, cuts)
@@ -181,6 +208,7 @@ func (r *reader) tableColumn(t *tableIn) {
 func (r *reader) row(c ctxt, t *tableIn, header bool) {
 	s := &r.s
 	from := r.at
+	mark := r.inText
 	rows := asked(r.attr(ns.Table, "number-rows-repeated"))
 	row := rowIn{repeat: int(min(rows, maxRepeat)), header: header,
 		hidden: visibility(r.attr(ns.Table, "visibility"))}
@@ -256,6 +284,9 @@ func (r *reader) row(c ctxt, t *tableIn, header bool) {
 	if hasText {
 		r.lost(capTableCols, satMul(lostCols, int64(row.repeat)))
 		r.lost(capTableRows, rows-int64(row.repeat))
+	}
+	if n := subCounts(r.inText, mark); n != (clean.Counts{}) {
+		t.read = append(t.read, rowCounts{i: len(t.rows), n: n})
 	}
 	l := r.loc(from)
 	row.from, row.length = l.Offset, l.Length

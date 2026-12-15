@@ -213,6 +213,10 @@ func TestC1WithinBounds(t *testing.T) {
 		t.Errorf("the value is %d bytes, want euro signs within %d", len(got), meta.MaxValueBytes)
 	}
 	saysOnce(t, doc, -1, "metadata values longer than 65536 bytes were cut there")
+	// What is counted is the part given, not the part cut off.
+	if w, want := warningOf(doc, gofastcore.WarnTextC1ReadAsWindows1252), gofastcore.C1ReadAsWindows1252Message(len(got)/len(euro), 0, "the document properties"); w == nil || w.Message != want {
+		t.Errorf("the cut value says %+v, want %q", w, want)
+	}
 	// So is a formula's text: 60,000 bytes read, within its bound, and
 	// 90,000 written.
 	doc = extract(t, textDoc(t, "", `<text:p><draw:frame><draw:object><math:math><math:mi>`+strings.Repeat("\u0080", 30000)+`</math:mi></math:math></draw:object></draw:frame></text:p>`), nil)
@@ -257,6 +261,53 @@ func TestC1CountedWhereGiven(t *testing.T) {
 		want := gofastcore.C1ReadAsWindows1252Message(c.want, 0, "the text")
 		if got := c1Warning(t, doc); got != want {
 			t.Errorf("%s: warning %q, want %q", c.name, got, want)
+		}
+	}
+}
+
+// Text a limit leaves out is not given, and is not counted: a paragraph
+// that does not fit, the rows of a table past the cut, the cells of a
+// sheet that no table made gives. Each document is read under every
+// limit up to 1 KiB; under each that gives its first piece of text and
+// not its second, only the first is counted.
+func TestC1LeftOutByALimitNotCounted(t *testing.T) {
+	long := strings.Repeat("x", 96)
+	row := func(text string) string {
+		return `<table:table-row><table:table-cell><text:p>` + text + `</text:p></table:table-cell></table:table-row>`
+	}
+	for _, c := range []struct {
+		name string
+		data []byte
+	}{
+		{"a paragraph", textDoc(t, "", "<text:p>a\u0080</text:p><text:p>b\u0080"+long+"</text:p>")},
+		{"the rows of a table", textDoc(t, "", `<table:table table:name="T">`+row("a\u0080")+row("b\u0080"+long)+`</table:table>`)},
+		{"the cells of a sheet", sheetDocOf(`<office:spreadsheet><table:table table:name="S">` + row("a\u0080") + row("b\u0080"+long) + `</table:table></office:spreadsheet>`)},
+	} {
+		found := false
+		for limit := int64(1); limit < 1024; limit++ {
+			doc := extract(t, c.data, &gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: limit}})
+			var text strings.Builder
+			for _, p := range doc.Parts {
+				for _, b := range p.Blocks {
+					text.WriteString(b.Text)
+					if b.Table != nil {
+						for _, r := range b.Table.Rows {
+							text.WriteString(strings.Join(r, ""))
+						}
+					}
+				}
+			}
+			if !strings.Contains(text.String(), "a"+euro) || strings.Contains(text.String(), "b") {
+				continue
+			}
+			found = true
+			want := gofastcore.C1ReadAsWindows1252Message(1, 0, "the text")
+			if w := warningOf(doc, gofastcore.WarnTextC1ReadAsWindows1252); w == nil || w.Message != want {
+				t.Errorf("%s, limit %d: %+v, want %q", c.name, limit, w, want)
+			}
+		}
+		if !found {
+			t.Errorf("%s: no limit gives the first text alone", c.name)
 		}
 	}
 }

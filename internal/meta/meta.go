@@ -239,15 +239,18 @@ func value(s *xmlscan.Scanner, res *Result) string {
 		cut = true
 	}
 	v, n := clean.StringCounts(text, clean.Prose)
-	res.Cleaned.Add(n)
 	if len(v) > MaxValueBytes {
 		// The bound is on the value as given: cleaning can write more
-		// bytes than it read (a code point from U+0080 to U+009F).
+		// bytes than it read (a code point from U+0080 to U+009F). What
+		// is counted is what the part given was cleaned of.
 		v = strings.TrimRightFunc(charset.CutUTF8(v, MaxValueBytes), clean.IsSpace)
+		_, _, m := clean.StringMapCounts(text, clean.Prose)
+		_, n = clean.StringCounts(text[:m.Source(len(v))], clean.Prose)
 		if !cut {
 			res.CutValues++
 		}
 	}
+	res.Cleaned.Add(n)
 	return v
 }
 

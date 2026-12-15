@@ -131,8 +131,14 @@ type reader struct {
 
 	stopped  bool
 	limitMsg string
-	// cleaned counts what cleaning did to the text read (Result.Cleaned).
+	// cleaned counts what cleaning did to the text given (Result.Cleaned).
 	cleaned clean.Counts
+	// inText is the part of cleaned that the text of paragraphs and the
+	// values of a sheet's cells make, counted as they are read: what a
+	// limit then leaves out (a paragraph, the rows of a table, a sheet's
+	// cells no table gives) is taken off again (notGiven), so that only
+	// text given is counted.
+	inText  clean.Counts
 	clamped int
 	tracked bool
 
@@ -580,6 +586,17 @@ func (r *reader) stop(msg string) {
 	r.s.Abort(errStop)
 }
 
+// notGiven takes off the counts of text read that a limit left out (inText).
+func (r *reader) notGiven(n clean.Counts) {
+	r.cleaned = subCounts(r.cleaned, n)
+	r.inText = subCounts(r.inText, n)
+}
+
+// subCounts is a less b.
+func subCounts(a, b clean.Counts) clean.Counts {
+	return clean.Counts{Removed: a.Removed - b.Removed, Mapped: a.Mapped - b.Mapped, Replaced: a.Replaced - b.Replaced}
+}
+
 // textCut is the message of the limit.exceeded a full text budget
 // raises, worded by core as every library words it.
 var textCut = gofastcore.TextLimitMessage("the document is cut off there")
@@ -985,6 +1002,7 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 	}
 	p := r.newPara()
 	defer r.freePara(p)
+	mark := r.inText // what the text read in it adds, if it is left out
 	p.t.KeepIndent, p.t.KeepStated = c.cell, c.cell
 	// A paragraph in a paragraph (a text box anchored in it, a note) has
 	// a buffer of its own while the outer one is held: both count.
@@ -1073,6 +1091,9 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 	switch {
 	case b.Text != "":
 		if !r.emit(dst, b) {
+			// Not given, nor what stands after it: the text read in it
+			// is not counted.
+			r.notGiven(subCounts(r.inText, mark))
 			r.labelWritten(nil)
 			return
 		}
@@ -1085,6 +1106,7 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 		// A block with no text, which only flatten reads. It carries
 		// what hides the paragraph, as a line with text does.
 		if !r.emit(dst, gofastcore.Block{Kind: gofastcore.KindParagraph, Display: c.hidden | p.hidden, Loc: b.Loc}) {
+			r.notGiven(subCounts(r.inText, mark))
 			return
 		}
 	}
