@@ -72,8 +72,10 @@ func TestListNumberFormats(t *testing.T) {
 				t.Errorf("%q: %d is %q, and core's %s writes %q", c.format, v, got[i], c.core, numbering.FormatNumber(v, c.core))
 			}
 		}
-		if w := warningOf(doc, gofastcore.WarnInputUnreadContent); w != nil {
-			t.Errorf("%q: %s", c.format, w.Message)
+		for _, code := range []string{gofastcore.WarnInputUnreadContent, gofastcore.WarnTextNumberingFormatUnknown} {
+			if w := warningOf(doc, code); w != nil {
+				t.Errorf("%q: %s", c.format, w.Message)
+			}
 		}
 	}
 }
@@ -199,9 +201,10 @@ var stems = string([]rune{0x7532, ',', ' ', 0x4E59, ',', ' ', 0x4E19, ',', ' ', 
 
 // TestListNumberFormatNotKnown: a numbering format this version does not
 // know is written in decimal, as before, and the document says so once,
-// in input.unread_content (warning): each such format by the name the
-// file gives it, with how many numbers of the labels given were written
-// in decimal in its place. A label the file gives itself (text:number)
+// in text.numbering_format_unknown (warning), in go-fast-core's words
+// (numbering.UnknownFormats): each such format by the name the file gives
+// it, with how many numbers of the labels given were written in decimal
+// in its place. A label the file gives itself (text:number)
 // is the file's and is not counted, nor is the label of a paragraph that
 // is not given; a label of two numbers in such formats counts two.
 func TestListNumberFormatNotKnown(t *testing.T) {
@@ -223,10 +226,10 @@ list_item1[2.] Two
 list_item2[2.1] Deep
 list_item1[III.] Given
 list_item1[5.] Five`)
-	want := `4 label numbers in the numbering format "` + stems + `" (written in decimal), 1 label number in the numbering format "001, 002, 003, ..." (written in decimal)`
+	want := `5 label numbers with a numbering format not known were written in decimal: 4 in "` + stems + `", 1 in "001, 002, 003, ..."`
 	n := 0
 	for _, w := range doc.AllWarnings() {
-		if w.Code == gofastcore.WarnInputUnreadContent {
+		if w.Code == gofastcore.WarnTextNumberingFormatUnknown {
 			n++
 			if w.Message != want || w.Severity != gofastcore.SeverityWarning {
 				t.Errorf("warning: %s %q\nwant %q", w.Severity, w.Message, want)
@@ -234,7 +237,10 @@ list_item1[5.] Five`)
 		}
 	}
 	if n != 1 {
-		t.Errorf("%d input.unread_content warnings, want 1", n)
+		t.Errorf("%d text.numbering_format_unknown warnings, want 1", n)
+	}
+	if hasWarning(doc, gofastcore.WarnInputUnreadContent) {
+		t.Errorf("input.unread_content: %+v", warningOf(doc, gofastcore.WarnInputUnreadContent))
 	}
 
 	// A heading's number from the outline style is counted the same.
@@ -242,7 +248,7 @@ list_item1[5.] Five`)
 	doc = extract(t, textDoc(t, "", `<text:h text:outline-level="1">A</text:h><text:h text:outline-level="1">B</text:h>`,
 		member{name: "styles.xml", data: stylesXML(outline, "", "")}), nil)
 	check(t, body(t, doc), "heading1[1] A\nheading1[2] B")
-	if w := warningOf(doc, gofastcore.WarnInputUnreadContent); w == nil || w.Message != `2 label numbers in the numbering format "`+stems+`" (written in decimal)` {
+	if w := warningOf(doc, gofastcore.WarnTextNumberingFormatUnknown); w == nil || w.Message != `2 label numbers in the numbering format "`+stems+`" were written in decimal, as the format is not known` {
 		t.Errorf("outline: %+v", w)
 	}
 
@@ -253,9 +259,9 @@ list_item1[5.] Five`)
 		fmt.Fprintf(&styles, `<text:list-style style:name="L%d"><text:list-level-style-number text:level="1" style:num-format="format %d"/></text:list-style>`, i, i)
 		fmt.Fprintf(&lists, `<text:list text:style-name="L%d"><text:list-item><text:p>x</text:p></text:list-item></text:list>`, i)
 	}
-	w := warningOf(extract(t, textDoc(t, styles.String(), lists.String()), nil), gofastcore.WarnInputUnreadContent)
-	if w == nil || !strings.HasPrefix(w.Message, "2 label numbers in other numbering formats not known (written in decimal), 1 label number in the numbering format \"format 0\" (written in decimal), ") ||
-		strings.Count(w.Message, "label number in the numbering format") != 8 {
+	w := warningOf(extract(t, textDoc(t, styles.String(), lists.String()), nil), gofastcore.WarnTextNumberingFormatUnknown)
+	if w == nil || !strings.HasPrefix(w.Message, "10 label numbers with a numbering format not known were written in decimal: 1 in \"format 0\", ") ||
+		!strings.HasSuffix(w.Message, ", 1 in \"format 7\", 2 in any other format") || strings.Count(w.Message, "1 in \"format ") != 8 {
 		t.Errorf("ten formats: %+v", w)
 	}
 }
@@ -278,7 +284,7 @@ func TestSlideLabelNotGivenNotCounted(t *testing.T) {
 		`</draw:page></office:presentation>`
 	doc := extract(t, bodyDoc(t, slideMIME, levelStyle(stems, ""), body), nil)
 	check(t, doc.Parts[0].Blocks, "heading1 Title\nheading2 Subtitle\nlist_item1[1] Point\nnote Said aloud")
-	if w := warningOf(doc, gofastcore.WarnInputUnreadContent); w == nil || w.Message != `1 label number in the numbering format "`+stems+`" (written in decimal)` {
+	if w := warningOf(doc, gofastcore.WarnTextNumberingFormatUnknown); w == nil || w.Message != `1 label number in the numbering format "`+stems+`" was written in decimal, as the format is not known` {
 		t.Errorf("warning: %+v", w)
 	}
 }
@@ -319,7 +325,9 @@ list_item2[2.A] Second A
 list_item2[2.B] Second B
 list_item3[2.B.iv] Deep
 list_item3[2.B.v] Deep again`)
-	if hasWarning(doc, gofastcore.WarnInputUnreadContent) {
-		t.Errorf("warning: %+v", warningOf(doc, gofastcore.WarnInputUnreadContent))
+	for _, code := range []string{gofastcore.WarnInputUnreadContent, gofastcore.WarnTextNumberingFormatUnknown} {
+		if hasWarning(doc, code) {
+			t.Errorf("warning: %+v", warningOf(doc, code))
+		}
 	}
 }

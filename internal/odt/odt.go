@@ -26,6 +26,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/order"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/meta"
@@ -205,17 +206,16 @@ type reader struct {
 	scriptsRead map[string]bool     // the members read as the code of a text:script
 	unread      []gofastcore.Unread // content not read, by kind, in the order met
 	// The numbering formats not known (lists.go): those of the label
-	// being written, those of the labels given with how many numbers
-	// each, the numbers past the formats named, and, on a drawn page,
-	// the formats of each label given, by where its block is.
-	fmtPending     []string
-	unknownFormats []unknownFormat
-	otherFormats   int
-	pageLabels     map[labelAt][]string
-	docLang        string // the document's language (dc:language), "" if none
-	validations    map[string]validation
-	dbRanges       []dbRange // database ranges with a header row
-	delOrder       []string  // deletion ids in document order
+	// being written, the numbers of the labels given counted by format,
+	// and, on a drawn page, the formats of each label given, by where
+	// its block is.
+	fmtPending  []string
+	unknown     numbering.UnknownFormats
+	pageLabels  map[labelAt][]string
+	docLang     string // the document's language (dc:language), "" if none
+	validations map[string]validation
+	dbRanges    []dbRange // database ranges with a header row
+	delOrder    []string  // deletion ids in document order
 
 	seq int // counts block-level elements
 
@@ -358,9 +358,12 @@ func Read(ctx context.Context, pkg *odpkg.Package, set *style.Set, opts *gofastc
 		res.Warnings = append(res.Warnings, gofastcore.Warning{Code: gofastcore.WarnInputExternalReference, Severity: gofastcore.SeverityWarning,
 			Message: gofastcore.ExternalReferenceMessage(n, r.external.Detail())})
 	}
+	if msg := r.unknown.Message(); msg != "" {
+		res.Warnings = append(res.Warnings, gofastcore.Warning{Code: gofastcore.WarnTextNumberingFormatUnknown, Severity: gofastcore.SeverityWarning,
+			Message: msg})
+	}
 	// One warning for all the kinds, worded as every go-fast library
 	// words it.
-	r.unreadFormats()
 	if msg := gofastcore.UnreadContentMessage(r.unread); msg != "" {
 		res.Warnings = append(res.Warnings, gofastcore.Warning{Code: gofastcore.WarnInputUnreadContent, Severity: gofastcore.SeverityWarning,
 			Message: msg})
