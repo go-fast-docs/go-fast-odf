@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/order"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
@@ -105,14 +106,14 @@ func (t affine) bounds(w, h float64) gofastcore.Rect {
 func parseTransform(v string) (affine, bool) {
 	t := identity
 	n := 0
-	for v = strings.TrimSpace(v); v != ""; v = strings.TrimSpace(v) {
+	for v = clean.TrimSpace(v); v != ""; v = clean.TrimSpace(v) {
 		open := strings.IndexByte(v, '(')
 		end := strings.IndexByte(v, ')')
 		if open < 0 || end < open || n >= 32 {
 			return identity, false
 		}
 		n++
-		name := strings.TrimSpace(v[:open])
+		name := clean.TrimSpace(v[:open])
 		args := strings.FieldsFunc(v[open+1:end], func(c rune) bool { return c == ' ' || c == ',' || c == '\t' || c == '\n' || c == '\r' })
 		v = v[end+1:]
 		num := func(i int) (float64, bool) {

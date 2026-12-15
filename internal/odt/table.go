@@ -2,9 +2,9 @@ package odt
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
 )
@@ -59,7 +59,7 @@ func asked(s string) int64 {
 	if s == "" {
 		return 1 // absent, as most are: no error to make
 	}
-	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	n, err := strconv.ParseInt(clean.TrimSpace(s), 10, 64)
 	if err != nil || n < 1 {
 		return 1
 	}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -244,7 +243,7 @@ func value(s *xmlscan.Scanner, res *Result) string {
 	if len(v) > MaxValueBytes {
 		// The bound is on the value as given: cleaning can write more
 		// bytes than it read (a code point from U+0080 to U+009F).
-		v = strings.TrimRightFunc(charset.CutUTF8(v, MaxValueBytes), unicode.IsSpace)
+		v = strings.TrimRightFunc(charset.CutUTF8(v, MaxValueBytes), clean.IsSpace)
 		if !cut {
 			res.CutValues++
 		}

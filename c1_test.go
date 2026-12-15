@@ -180,6 +180,26 @@ func gives(doc *gofastcore.Document, want string) bool {
 	return false
 }
 
+// U+0085 is text, not white space, where a value is trimmed or split
+// before it is cleaned: at the ends of a formula's text it stays, and a
+// number followed by it is not that number.
+func TestU0085IsNotWhiteSpace(t *testing.T) {
+	doc := extract(t, textDoc(t, "", `<text:p><draw:frame><draw:object><math:math><math:mi>`+"\u0085x\u0085"+`</math:mi></math:math></draw:object></draw:frame></text:p>`), nil)
+	if !gives(doc, ellipsis+"x"+ellipsis) {
+		t.Errorf("the formula lost a U+0085 at an end: %q", summary(body(t, doc)))
+	}
+	// text:s asks for three spaces; "3" and U+0085 is no number, so the
+	// element is one space, as any text:c that is not a number.
+	three := extract(t, textDoc(t, "", `<text:p>a<text:s text:c="3"/>b</text:p>`), nil)
+	not := extract(t, textDoc(t, "", `<text:p>a<text:s text:c="`+"3\u0085"+`"/>b</text:p>`), nil)
+	if got := body(t, three)[0].Text; got != "a   b" {
+		t.Fatalf("text:c 3: %q", got)
+	}
+	if got := body(t, not)[0].Text; got != "a b" {
+		t.Errorf("text:c of 3 and U+0085: %q, want one space", got)
+	}
+}
+
 // A bound of the library's own is on the text as given: a value of the
 // document properties that cleaning writes longer than it read is cut
 // to the bound, and said to be cut.

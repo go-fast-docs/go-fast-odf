@@ -357,7 +357,7 @@ func (r *reader) repack(member, mime string) ([]byte, error) {
 // the MathML gives none.
 func (r *reader) formula(sub *xmlscan.Scanner, c ctxt, dst *[]gofastcore.Block) {
 	m := &mathReader{s: sub}
-	text := strings.TrimSpace(m.elem("math"))
+	text := clean.TrimSpace(m.elem("math"))
 	if len(text) > maxFormula {
 		text = text[:maxFormula]
 		m.cut = true
@@ -429,9 +429,9 @@ func (m *mathReader) plain() string {
 		switch k {
 		case xmlscan.Text:
 			if m.size < maxFormula {
-				text = append(text, bytes.TrimSpace(s.Text())...)
+				text = append(text, clean.TrimSpaceBytes(s.Text())...)
 				m.size += len(s.Text())
-			} else if len(bytes.TrimSpace(s.Text())) > 0 {
+			} else if len(clean.TrimSpaceBytes(s.Text())) > 0 {
 				m.cut = true
 			}
 		case xmlscan.Start:
@@ -457,9 +457,9 @@ func (m *mathReader) elem(local string) string {
 		switch k {
 		case xmlscan.Text:
 			if m.size < maxFormula {
-				text = append(text, bytes.TrimSpace(s.Text())...)
+				text = append(text, clean.TrimSpaceBytes(s.Text())...)
 				m.size += len(s.Text())
-			} else if len(bytes.TrimSpace(s.Text())) > 0 {
+			} else if len(clean.TrimSpaceBytes(s.Text())) > 0 {
 				m.cut = true
 			}
 		case xmlscan.Start:

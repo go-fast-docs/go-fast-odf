@@ -240,7 +240,7 @@ func (r *reader) inlineText(p *para, ru run, local []byte) {
 		}
 	case "s":
 		n := 1
-		if v, err := num.Atoi(strings.TrimSpace(r.attr(ns.Text, "c"))); err == nil && v > 0 {
+		if v, err := num.Atoi(clean.TrimSpace(r.attr(ns.Text, "c"))); err == nil && v > 0 {
 			n = min(v, maxSpaces)
 			r.lost(capSpaces, int64(v-n))
 		}
@@ -443,7 +443,7 @@ func (r *reader) attrValue(local string) string {
 }
 
 func isMacro(href string) bool {
-	h := strings.ToLower(strings.TrimSpace(href))
+	h := strings.ToLower(clean.TrimSpace(href))
 	return strings.HasPrefix(h, "vnd.sun.star.script:") || strings.HasPrefix(h, "macro:") || strings.HasPrefix(h, "javascript:")
 }
 

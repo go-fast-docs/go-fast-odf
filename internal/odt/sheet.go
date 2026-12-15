@@ -221,7 +221,7 @@ func (r *reader) dbHeaders(parts []gofastcore.Part) {
 // parseDBRange reads a cell range address such as 'My Sheet'.A1:.C3 or
 // $Data.$A$1:$Data.$C$3. Both ends must be on one sheet.
 func parseDBRange(addr string) (dbRange, bool) {
-	addr = strings.TrimSpace(addr)
+	addr = clean.TrimSpace(addr)
 	split := -1
 	quoted := false
 	for i := 0; i < len(addr); i++ {
@@ -321,9 +321,9 @@ func listOf(cond string) (string, clean.Counts) {
 	if i < 0 {
 		return "", cleaned
 	}
-	in := strings.TrimSpace(cond[i+len(fn):])
+	in := clean.TrimSpace(cond[i+len(fn):])
 	if j := strings.LastIndexByte(in, ')'); j >= 0 {
-		in = strings.TrimSpace(in[:j])
+		in = clean.TrimSpace(in[:j])
 	}
 	if in == "" {
 		return "", cleaned

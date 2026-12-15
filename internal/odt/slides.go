@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
@@ -944,7 +943,7 @@ func fill(b gofastcore.Block, vals [numFields]string) (gofastcore.Block, bool) {
 func isMark(c rune) bool { return c >= 0xF8F0 && c <= 0xF8F4 }
 
 // isSpace is white space as core's text conventions mean it.
-func isSpace(c rune) bool { return unicode.IsSpace(c) }
+func isSpace(c rune) bool { return clean.IsSpace(c) }
 
 // moved returns where the place n of a text is once the bytes from at to
 // end are replaced by grow more: after them it moves by grow, within them
