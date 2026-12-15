@@ -804,7 +804,7 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 	rr := top
 	for ; rr < *row && len(cells) > 0; rr++ {
 		if r.maxCells >= 0 && r.cells+int64(len(cells)) > r.maxCells {
-			r.stop("the limit on table cells was reached; the workbook is cut off there")
+			r.stop("the limit on table cells (Extractor.MaxCells) was reached; the workbook is cut off there")
 			break
 		}
 		if r.budget != nil && (int64(len(sh.cells)+len(sh.blanks)+len(cells))*heldCell > r.budget.Left() ||

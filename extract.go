@@ -202,7 +202,7 @@ func (e *Extractor) extract(ctx context.Context, r *input, size int64, opts *gof
 	}
 	ctx, decode := gofastcore.WithDecodeBudget(ctx, o.Limits, DefaultMaxDecodedBytes)
 	defer decode.Close()
-	ctx, text := gofastcore.WithTextBudget(ctx, o.Limits)
+	ctx, text := gofastcore.WithTextBudgetFor(ctx, o.Limits, size)
 	defer text.Close()
 
 	members := int(gofastcore.ResolveLimit(int64(e.MaxArchiveMembers), DefaultMaxArchiveMembers))

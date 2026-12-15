@@ -629,6 +629,9 @@ func (r *reader) addMasters(parts []gofastcore.Part, uses []slideUse, noSlide *g
 		if m == nil || !u.read || i >= len(parts) {
 			continue
 		}
+		if r.ctx.Err() != nil {
+			break // a master can hold much, and every slide have it
+		}
 		p := &parts[i]
 		number := strconv.Itoa(p.Number)
 		// The placeholders, filled as the slide says.
@@ -797,6 +800,9 @@ func (r *reader) addMasters(parts []gofastcore.Part, uses []slideUse, noSlide *g
 		m := masters[u.master]
 		if m == nil || !u.read || i >= len(parts) {
 			continue
+		}
+		if r.ctx.Err() != nil {
+			break // a master can hold much, and every slide have it
 		}
 		p := &parts[i]
 		p.Warnings = slices.DeleteFunc(p.Warnings, func(w gofastcore.Warning) bool {
