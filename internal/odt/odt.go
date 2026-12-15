@@ -221,6 +221,9 @@ type reader struct {
 
 	cur  *para // the paragraph being read, if any
 	held int   // bytes held by the paragraphs cur stands in
+	// heldRows is what the rows of the tables being read take from the
+	// text budget at the least (tableIn.held), held until each is made.
+	heldRows int64
 	// Paragraphs read and done with, their buffers kept for the next;
 	// one read within another takes its own.
 	freeParas []*para
@@ -614,13 +617,37 @@ func (r *reader) newPart() bool {
 }
 
 // cost is what emit charged for a block: an image's link counts as a
-// link target over text does.
+// link target over text does. A table's is what its rows, cells and the
+// details of its cells cost (tableCost), which the reader of the table
+// charged as it made them.
 func cost(b *gofastcore.Block) int64 {
-	n := gofastcore.BlockCost + len(b.Text) + len(b.Marker)
+	n := int64(gofastcore.BlockCost + len(b.Text) + len(b.Marker))
 	if b.Image != nil {
-		n += len(b.Image.Href)
+		n += int64(len(b.Image.Href))
 	}
-	return int64(n)
+	if b.Table != nil {
+		n += tableCost(b.Table)
+	}
+	return n
+}
+
+// tableCost is what a table's rows, cells and the details of its cells
+// take from the text budget beyond the block's BlockCost, by
+// go-fast-core's rule: RowCost for each row, CellCost and its text for
+// each cell, DetailCost and its strings for each detail. Merges and
+// display entries take nothing.
+func tableCost(t *gofastcore.Table) int64 {
+	var n int64
+	for _, row := range t.Rows {
+		n += gofastcore.RowCost
+		for _, c := range row {
+			n += int64(gofastcore.CellCost + len(c))
+		}
+	}
+	for _, d := range t.Cells {
+		n += int64(gofastcore.DetailCost + len(d.Href) + len(d.Formula) + len(d.Value))
+	}
+	return n
 }
 
 // alive checks for cancellation now and then.

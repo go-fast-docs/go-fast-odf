@@ -75,6 +75,10 @@ type sheetIn struct {
 	// cells was: table.region_split is then said after the sheet has
 	// been told what it holds (sheet).
 	loneSplit int
+	// need is what the cells held take from the text budget in the
+	// tables made of them, with a RowCost for each row of cells
+	// (sheetCell.need).
+	need int64
 	// The rows of table:table-header-rows (print titles), from and to
 	// inclusive; hdrTo < hdrFrom when there are none.
 	hdrFrom, hdrTo int
@@ -765,21 +769,33 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 	}
 	// The row's cells, once for every row it stands for. The cells a
 	// sheet holds before its tables are made are bounded by what they
-	// take in memory (heldCell bytes each) against the text the document
-	// may still hold, so that a few bytes repeated cannot fill memory;
-	// the tables then charge the budget in full.
+	// take in memory (heldCell bytes each), and by what the tables made
+	// of them will take from the text budget (rowNeed: the row, its
+	// cells and their details, as tableCost counts them), against the
+	// text the document may still hold, so that a few bytes repeated
+	// cannot fill memory and no more rows are read than the tables can
+	// keep; the tables then charge the budget in full.
 	// What bounds left out is counted for the rows given, not for rows
 	// a limit stopped before.
+	var rowNeed int64
+	if len(cells) > 0 {
+		rowNeed = gofastcore.RowCost
+		for i := range cells {
+			rowNeed += cells[i].need()
+		}
+	}
 	rr := top
 	for ; rr < *row && len(cells) > 0; rr++ {
 		if r.maxCells >= 0 && r.cells+int64(len(cells)) > r.maxCells {
 			r.stop("the limit on table cells was reached; the workbook is cut off there")
 			break
 		}
-		if r.budget != nil && int64(len(sh.cells)+len(sh.blanks)+len(cells))*heldCell > r.budget.Left() {
+		if r.budget != nil && (int64(len(sh.cells)+len(sh.blanks)+len(cells))*heldCell > r.budget.Left() ||
+			gofastcore.BlockCost+sh.need+rowNeed > r.budget.Left()) {
 			r.stop(textCut)
 			break
 		}
+		sh.need += rowNeed
 		r.cells += int64(len(cells))
 		for _, c := range cells {
 			c.row = int32(rr)
@@ -1552,14 +1568,17 @@ func rowRuns(cells []sheetCell) []region {
 	return out
 }
 
-// sheetTable writes a region as a table block, charging its cells. It
-// reports false if the budget ran out. The cells that show nothing in
+// sheetTable writes a region as a table block, charging it by
+// go-fast-core's rule (tableCost: BlockCost, RowCost for each row,
+// CellCost for each cell of its rectangle and its text, DetailCost and
+// the strings of each entry of Table.Cells). It reports false if the
+// budget ran out. The cells that show nothing in
 // its rectangle (sheetIn.blanks) give their entries, among those of its
 // other cells in row order, and take what they hold from the budget; the
 // table is otherwise as without them.
 func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bool {
 	h, w := reg.r1-reg.r0+1, reg.c1-reg.c0+1
-	need := gofastcore.BlockCost + gofastcore.CellCost*h*w
+	need := gofastcore.BlockCost + (gofastcore.RowCost+gofastcore.CellCost*w)*h
 	entries := 0 // the entries of Table.Cells, made in one piece
 	for _, c := range reg.cells {
 		need += len(c.text)
@@ -1576,6 +1595,7 @@ func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bo
 		}
 		entries++
 	})
+	need += gofastcore.DetailCost * entries
 	if !r.budget.Take(need) {
 		r.stop(textCut)
 		return false
@@ -1640,6 +1660,20 @@ func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bo
 	*out = append(*out, gofastcore.Block{Kind: gofastcore.KindTable, Origin: gofastcore.OriginInferred, Table: t, Display: all,
 		Loc: gofastcore.Location{Range: rangeRef(reg.r0, reg.c0, reg.r1, reg.c1)}})
 	return true
+}
+
+// need is what the cell takes from the text budget in the table made of
+// it: CellCost and its text, and DetailCost and the strings of its entry
+// in Table.Cells where it has one (tableCost).
+func (c *sheetCell) need() int64 {
+	n := int64(gofastcore.CellCost + len(c.text))
+	if c.typ != 0 || c.more != nil {
+		n += gofastcore.DetailCost
+	}
+	if m := c.more; m != nil {
+		n += int64(len(m.formula) + len(m.value) + len(m.href))
+	}
+	return n
 }
 
 // detail gives a cell's entry for Table.Cells, at row and col of its

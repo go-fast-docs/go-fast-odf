@@ -638,7 +638,8 @@ func (r *reader) chart(sub *xmlscan.Scanner, c ctxt, name string, dst *[]gofastc
 		attrs[gofastcore.AttrName] = name
 	}
 	r.lost(capLabel, cuts)
-	need := gofastcore.BlockCost + gofastcore.CellCost*width*len(rows)
+	// What the table costs (tableCost), and its attributes.
+	need := gofastcore.BlockCost + (gofastcore.RowCost+gofastcore.CellCost*width)*len(rows)
 	for _, v := range attrs {
 		need += len(v)
 	}

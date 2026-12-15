@@ -143,15 +143,17 @@ func TestCellTypeOfEveryStoredValue(t *testing.T) {
 	if on.Markdown() != off.Markdown() || on.Text() != off.Text() {
 		t.Error("the Markdown or the text differs with Cells")
 	}
-	// An entry with a type alone takes nothing from the text budget, and
-	// its cell counts against MaxCells once, as without the option: a
-	// sheet of ten numbers, each shown in full.
+	// An entry with a type alone takes DetailCost from the text budget
+	// (go-fast-core's rule since v0.9.1), and its cell counts against
+	// MaxCells once, as without the option: a sheet of ten numbers, each
+	// shown in full, is the block, its row, and ten cells of one byte
+	// with an entry each.
 	ten := sheetDoc(t, `<table:table table:name="S">`+row(`<table:table-cell table:number-columns-repeated="10" office:value-type="float" office:value="5"><text:p>5</text:p></table:table-cell>`)+`</table:table>`)
 	if _, details := sheetTables(extract(t, ten, &gofastcore.Options{Cells: true})); len(details) != 10 {
 		t.Errorf("ten numbers: %d entries", len(details))
 	}
-	if with, without := minTextLimit(t, ten, true), minTextLimit(t, ten, false); with != without {
-		t.Errorf("ten numbers need a text budget of %d with Cells, %d without", with, without)
+	if with, want := minTextLimit(t, ten, true), int64(gofastcore.BlockCost+gofastcore.RowCost+10*(gofastcore.CellCost+1+gofastcore.DetailCost)); with != want {
+		t.Errorf("ten numbers need a text budget of %d with Cells, want %d", with, want)
 	}
 	for _, cells := range []bool{false, true} {
 		for max, cut := range map[int64]bool{10: false, 9: true} {

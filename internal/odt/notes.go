@@ -53,6 +53,9 @@ func (r *reader) flatten(blocks []gofastcore.Block, keepBreaks, cell bool) (text
 		b := &blocks[i]
 		switch {
 		case b.Table != nil:
+			// Its text is the cell's, charged with it: what the table
+			// was charged is given back.
+			r.budget.Return(cost(b))
 			lines.AddTable(b.Table, b.DisplayWhole())
 		case b.Image != nil, apart(b),
 			b.Kind == gofastcore.KindThematicBreak && keepBreaks:
