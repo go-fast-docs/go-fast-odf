@@ -512,7 +512,7 @@ func (set *Set) Read(s *xmlscan.Scanner, sc Scope) error {
 				st.master = string(a.value(s, aMaster, ns.Style))
 				if v, ok := a.get(s, aOutline, ns.Style); ok {
 					st.outline = 0
-					if n, err := num.Atoi(strings.TrimSpace(string(v))); err == nil && n > 0 {
+					if n, err := num.Atoi(clean.TrimSpace(string(v))); err == nil && n > 0 {
 						st.outline = min(n, 10)
 					}
 				}
@@ -636,7 +636,7 @@ func (set *Set) Read(s *xmlscan.Scanner, sc Scope) error {
 					continue
 				}
 				a.find(s)
-				lvl, _ := num.Atoi(strings.TrimSpace(string(a.value(s, aLevel, ns.Text))))
+				lvl, _ := num.Atoi(clean.TrimSpace(string(a.value(s, aLevel, ns.Text))))
 				if lvl < 1 || lvl > 10 {
 					continue
 				}
@@ -655,11 +655,11 @@ func (set *Set) Read(s *xmlscan.Scanner, sc Scope) error {
 				l.Suffix = string(a.value(s, aSuffix, ns.Style))
 				l.LetterSync = string(a.value(s, aSync, ns.Style)) == "true"
 				l.Start = 1
-				if n, err := num.Atoi(strings.TrimSpace(string(a.value(s, aStart, ns.Text)))); err == nil && n >= 0 {
+				if n, err := num.Atoi(clean.TrimSpace(string(a.value(s, aStart, ns.Text)))); err == nil && n >= 0 {
 					l.Start = n
 				}
 				l.DisplayLevels = 1
-				if n, err := num.Atoi(strings.TrimSpace(string(a.value(s, aDisplayLevels, ns.Text)))); err == nil && n > 1 {
+				if n, err := num.Atoi(clean.TrimSpace(string(a.value(s, aDisplayLevels, ns.Text)))); err == nil && n > 1 {
 					l.DisplayLevels = min(n, 10)
 				}
 				if cur == nil {
@@ -1217,7 +1217,7 @@ func readText(s *xmlscan.Scanner, a *attrs, t *textProps) {
 		}
 	}
 	if v, ok := a.get(s, aPosition, ns.Style); ok {
-		f := strings.Fields(string(v))
+		f := clean.Fields(string(v))
 		t.position = 2
 		if len(f) > 0 {
 			switch {
@@ -1238,7 +1238,7 @@ func readText(s *xmlscan.Scanner, a *attrs, t *textProps) {
 
 // ParseColor reads "#rrggbb" or "transparent".
 func ParseColor(v string) Color {
-	v = strings.TrimSpace(v)
+	v = clean.TrimSpace(v)
 	if v == "transparent" {
 		return Color{Set: true, None: true}
 	}
@@ -1251,11 +1251,11 @@ func ParseColor(v string) Color {
 }
 
 func percent(v string) (float64, bool) {
-	v = strings.TrimSpace(v)
+	v = clean.TrimSpace(v)
 	if !strings.HasSuffix(v, "%") {
 		return 0, false
 	}
-	f, err := strconv.ParseFloat(strings.TrimSpace(v[:len(v)-1]), 64)
+	f, err := strconv.ParseFloat(clean.TrimSpace(v[:len(v)-1]), 64)
 	if err != nil || f != f {
 		return 0, false
 	}
@@ -1275,14 +1275,14 @@ func Length(v string) (float64, bool) {
 // Coordinate converts a coordinate ("-0.5cm", "12pt") to points, as Length
 // does, a negative one too: a shape may start left of or above its page.
 func Coordinate(v string) (float64, bool) {
-	v = strings.TrimSpace(v)
+	v = clean.TrimSpace(v)
 	units := []struct {
 		suffix string
 		pt     float64
 	}{{"pt", 1}, {"cm", 72 / 2.54}, {"mm", 72 / 25.4}, {"in", 72}, {"px", 0.75}, {"pc", 12}}
 	for _, u := range units {
 		if strings.HasSuffix(v, u.suffix) {
-			f, err := strconv.ParseFloat(strings.TrimSpace(v[:len(v)-len(u.suffix)]), 64)
+			f, err := strconv.ParseFloat(clean.TrimSpace(v[:len(v)-len(u.suffix)]), 64)
 			if err != nil || f != f || math.IsInf(f, 0) {
 				return 0, false
 			}

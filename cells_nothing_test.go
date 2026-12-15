@@ -209,13 +209,14 @@ func TestLoneCellThatShowsNothing(t *testing.T) {
 			if strings.Join(got, "\n") != want {
 				t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), want)
 			}
-			// What the table takes: its block, its cell and its formula.
+			// What the table takes: its block, its row, its cell, and its
+			// entry with the formula.
 			formula := `of:=""`
 			if x == noResult {
 				formula = `of:=Z9`
 			}
 			on := minTextLimit(t, data, true)
-			if want := int64(gofastcore.BlockCost + gofastcore.CellCost + len(formula)); on != want {
+			if want := int64(gofastcore.BlockCost + gofastcore.RowCost + gofastcore.CellCost + gofastcore.DetailCost + len(formula)); on != want {
 				t.Errorf("the table takes %d from the text budget, want %d", on, want)
 			}
 			doc = extract(t, data, &gofastcore.Options{Cells: true, Limits: gofastcore.Limits{MaxTextBytes: on - 1}})
@@ -251,13 +252,17 @@ func minTextLimit(t *testing.T, data []byte, cells bool) int64 {
 func TestCellThatShowsNothingInATableTakesFromTheBudget(t *testing.T) {
 	formula := "of:=" + strings.Repeat("9", 500)
 	data := sheetDoc(t, `<table:table table:name="S">`+row(cell("a"), `<table:table-cell table:formula="`+formula+`" office:value-type="string"/>`, cell("b"))+row(cell("c"), cell("d"), cell("e"))+`</table:table>`)
-	// The block, its six cells, the text of five and the formula.
+	// The block, its two rows, its six cells, the text of five, and
+	// the entry with the formula.
 	on := minTextLimit(t, data, true)
-	if want := int64(gofastcore.BlockCost + 6*gofastcore.CellCost + 5 + len(formula)); on != want {
+	if want := int64(gofastcore.BlockCost + 2*gofastcore.RowCost + 6*gofastcore.CellCost + 5 + gofastcore.DetailCost + len(formula)); on != want {
 		t.Errorf("the table takes %d from the text budget, want %d", on, want)
 	}
+	// A byte less, the sheet is cut off before its second row, and the
+	// table of both is not given: what is given of the first row stands
+	// on its own, the cell that shows nothing in no table.
 	tables, details := sheetTables(extract(t, data, &gofastcore.Options{Cells: true, Limits: gofastcore.Limits{MaxTextBytes: on - 1}}))
-	if len(tables) != 0 || len(details) != 0 {
+	if strings.Contains(strings.Join(tables, "\n"), `"c"`) || len(details) != 0 {
 		t.Errorf("past the budget: %q %q", tables, details)
 	}
 }

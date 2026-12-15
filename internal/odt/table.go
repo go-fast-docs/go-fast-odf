@@ -2,9 +2,9 @@ package odt
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
 )
@@ -29,7 +29,11 @@ type rowIn struct {
 	repeat int
 	header bool
 	hidden gofastcore.Display
-	loc    gofastcore.Location // its element's place, which its repetitions share
+	// from and length are its element's place in the stream the table
+	// is in (Table.RowLocs, the table's Loc.Path), which its repetitions
+	// share: two numbers, not a Location, while the rows wait for their
+	// table, so that a table of many rows holds less than they cost.
+	from, length int64
 	// after are the blocks its cells hold that are not their text (notes,
 	// comments, drawings): they follow the table when the row is given.
 	after []gofastcore.Block
@@ -49,6 +53,32 @@ type tableIn struct {
 	// first row is its header unless it declares header rows (a table in
 	// a frame whose template styles the first row as a header).
 	declared, firstRow bool
+	// held is what the rows read take from the text budget at the
+	// least (rowIn.need), counted in reader.heldRows until the table is
+	// made; full says the budget left cannot hold more, and the rows
+	// past those read are not read.
+	held int64
+	full bool
+	// read are the counts of the text read in each row that has any
+	// (reader.inText), so that a row not given is not counted.
+	read []rowCounts
+}
+
+// rowCounts are the counts of the text read in row i of a table.
+type rowCounts struct {
+	i int
+	n clean.Counts
+}
+
+// unreadRows takes off the counts of the rows of t from the first not
+// given on (all, with from 0, for a table not given).
+func (r *reader) unreadRows(t *tableIn, from int) {
+	for _, rc := range t.read {
+		if rc.i >= from {
+			r.notGiven(rc.n)
+		}
+	}
+	t.read = nil
 }
 
 func repeat(s string) int { return int(min(asked(s), maxRepeat)) }
@@ -59,7 +89,7 @@ func asked(s string) int64 {
 	if s == "" {
 		return 1 // absent, as most are: no error to make
 	}
-	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	n, err := strconv.ParseInt(clean.TrimSpace(s), 10, 64)
 	if err != nil || n < 1 {
 		return 1
 	}
@@ -95,10 +125,26 @@ func (r *reader) namedTable(c ctxt, fallback string, inFrame bool, dst *[]gofast
 	from := r.at
 	r.tableBody(c, t, false)
 	t.loc = r.loc(from)
+	r.heldRows -= t.held
 	if r.stopped {
+		r.unreadRows(t, 0)
 		return
 	}
-	if b, ok := r.buildTable(t); ok {
+	// A table whose rows the budget left could not hold is made of the
+	// rows read, as far as the budget goes, and the document is cut off
+	// there.
+	defer func() {
+		if t.full {
+			r.stop(textCut)
+		}
+	}()
+	b, ok := r.buildTable(t)
+	if ok {
+		r.unreadRows(t, t.given)
+	} else {
+		r.unreadRows(t, 0) // no table: its cells' text is not given
+	}
+	if ok {
 		if name != "" {
 			b.Attrs = map[string]string{gofastcore.AttrName: name}
 			r.lost(capLabel, cuts)
@@ -119,7 +165,7 @@ func (r *reader) tableBody(c ctxt, t *tableIn, header bool) {
 	defer r.leave()
 	s := &r.s
 	depth := s.Depth()
-	for {
+	for !t.full {
 		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < depth {
 			return
@@ -162,6 +208,7 @@ func (r *reader) tableColumn(t *tableIn) {
 func (r *reader) row(c ctxt, t *tableIn, header bool) {
 	s := &r.s
 	from := r.at
+	mark := r.inText
 	rows := asked(r.attr(ns.Table, "number-rows-repeated"))
 	row := rowIn{repeat: int(min(rows, maxRepeat)), header: header,
 		hidden: visibility(r.attr(ns.Table, "visibility"))}
@@ -198,9 +245,15 @@ func (r *reader) row(c ctxt, t *tableIn, header bool) {
 			styleName = t.colStyles[width]
 		}
 		inner := ctxt{hidden: c.hidden}
-		var content []gofastcore.Block
+		// The cell's blocks are read into the reader's buffer, which a
+		// table in the cell does not share (it finds none), and are
+		// done with once flattened.
+		content := r.cellBlocks
+		r.cellBlocks = nil
 		r.blocks(inner, &content)
 		text, spans, hid, rest := r.flatten(content, false, false)
+		clear(content)
+		r.cellBlocks = content[:0]
 		if text != "" && styleName != "" {
 			// What the cell's style declares (text:display, no ink).
 			cs := r.cellStyle(nil, styleName)
@@ -232,12 +285,54 @@ func (r *reader) row(c ctxt, t *tableIn, header bool) {
 		r.lost(capTableCols, satMul(lostCols, int64(row.repeat)))
 		r.lost(capTableRows, rows-int64(row.repeat))
 	}
-	row.loc = r.loc(from)
-	t.rows = append(t.rows, row)
+	if n := subCounts(r.inText, mark); n != (clean.Counts{}) {
+		t.read = append(t.read, rowCounts{i: len(t.rows), n: n})
+	}
+	l := r.loc(from)
+	row.from, row.length = l.Offset, l.Length
+	t.rows = append(room(t.rows), row)
+	// The rows held until the table is made are bounded by what they
+	// take from the text budget at the least, against what is left of
+	// it, so that a table of many rows does not hold more than the
+	// budget can give.
+	n := row.need()
+	t.held += n
+	r.heldRows += n
+	if r.budget != nil && int64(r.held)+r.heldRows > r.budget.Left() {
+		t.full = true
+	}
 }
 
-// buildTable makes the table block, charging its cells to the budget and
-// the cell limit. It reports false for a table with no text.
+// room gives s room for one more, growing it to twice its size where
+// append grows a long slice by a quarter, so that a slice of many
+// entries read one by one (the rows of a table, the slides of a
+// presentation) leaves fewer copies of itself behind as garbage: about
+// as much as it holds, against four times as much.
+func room[T any](s []T) []T {
+	if len(s) < cap(s) {
+		return s
+	}
+	return append(make([]T, 0, max(2*cap(s), 8)), s...)
+}
+
+// need is what the row takes from the text budget at the least, as it
+// stands in the file: RowCost, and CellCost and the text and address of
+// each of its cells, as buildTable charges a row once (a row or a cell
+// repeated is charged once, and cells past the last column with text
+// are charged here and not in the table).
+func (row *rowIn) need() int64 {
+	n := int64(gofastcore.RowCost + gofastcore.CellCost*len(row.cells))
+	for _, c := range row.cells {
+		n += int64(len(c.text) + len(c.href))
+	}
+	return n
+}
+
+// buildTable makes the table block, charging it to the budget by
+// go-fast-core's rule (tableCost: BlockCost, RowCost for each row,
+// CellCost and the text of each cell, DetailCost and the address of
+// each cell that links), and its cells to the cell limit. It reports
+// false for a table with no text.
 func (r *reader) buildTable(t *tableIn) (gofastcore.Block, bool) {
 	t.given = len(t.rows)
 	// The columns that matter end at the last cell with text or a span.
@@ -262,7 +357,17 @@ func (r *reader) buildTable(t *tableIn) (gofastcore.Block, bool) {
 		t.given = 0
 		return gofastcore.Block{}, false
 	}
-	tb := &gofastcore.Table{Rows: [][]string{}}
+	// The rows given, as many as the budget left can hold at
+	// RowCost each, are made once.
+	n := int64(0)
+	for _, row := range rows {
+		n += int64(row.repeat)
+	}
+	n = max(min(n, r.budget.Left()/gofastcore.RowCost+1), 0)
+	if r.maxCells >= 0 {
+		n = min(n, r.maxCells/int64(width)+1)
+	}
+	tb := &gofastcore.Table{Rows: make([][]string, 0, n), RowLocs: make([]gofastcore.Location, 0, n)}
 	var hiddenAll gofastcore.Display
 	headerDone := false
 	type span struct{ row, col, rows, cols int }
@@ -277,7 +382,7 @@ func (r *reader) buildTable(t *tableIn) (gofastcore.Block, bool) {
 				break
 			}
 			cells := make([]string, width)
-			need := gofastcore.CellCost * width
+			need := gofastcore.RowCost + gofastcore.CellCost*width
 			col := 0
 			at := len(tb.Rows)
 			details := len(tb.Cells)
@@ -287,7 +392,7 @@ func (r *reader) buildTable(t *tableIn) (gofastcore.Block, bool) {
 					need += len(cell.text)
 					if cell.href != "" {
 						tb.Cells = append(tb.Cells, gofastcore.CellDetail{Row: at, Col: col, Href: cell.href})
-						need += len(cell.href)
+						need += gofastcore.DetailCost + len(cell.href)
 					}
 					if cell.hidden != 0 {
 						tb.Display = append(tb.Display, gofastcore.DisplayCells{Row: at, Col: col, RowSpan: 1, ColSpan: 1, Display: cell.hidden})
@@ -316,7 +421,7 @@ func (r *reader) buildTable(t *tableIn) (gofastcore.Block, bool) {
 			}
 			r.cells += int64(width)
 			tb.Rows = append(tb.Rows, cells)
-			tb.RowLocs = append(tb.RowLocs, row.loc)
+			tb.RowLocs = append(tb.RowLocs, gofastcore.Location{Path: t.loc.Path, Offset: row.from, Length: row.length})
 			if row.hidden != 0 {
 				tb.Display = append(tb.Display, gofastcore.DisplayCells{Row: at, Col: 0, RowSpan: 1, ColSpan: width, Display: row.hidden})
 				hiddenAll |= row.hidden

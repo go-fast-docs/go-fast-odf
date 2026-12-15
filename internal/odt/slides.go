@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
@@ -97,17 +96,25 @@ func (r *reader) decl(local string) {
 	}
 	name := r.attr(ns.Presentation, "name")
 	current := r.attr(ns.Presentation, "source") == "current-date"
-	text, removed := clean.String(s.AppendText(nil), clean.Prose)
-	r.removed += removed
-	if current {
-		text = ""
+	var d declText
+	if !current {
+		d.text, d.cleaned = clean.StringCounts(s.AppendText(nil), clean.Prose)
 	}
 	if r.decls[i] == nil {
-		r.decls[i] = map[string]string{}
+		r.decls[i] = map[string]*declText{}
 	}
 	if _, dup := r.decls[i][name]; !dup && len(r.decls[i]) < maxDecls {
-		r.decls[i][name] = text
+		r.decls[i][name] = &d
 	}
+}
+
+// declText is the text of a header, footer or date declaration, and what
+// cleaning did to it, counted (Result.Cleaned) once a slide or notes page
+// names the declaration, and only then: counted says it was.
+type declText struct {
+	text    string
+	cleaned clean.Counts
+	counted bool
 }
 
 // declsOf gives the header, footer and date the current element (a
@@ -117,7 +124,13 @@ func (r *reader) declsOf() [numFields]string {
 	var f [numFields]string
 	for i, a := range [...]string{"use-header-name", "use-footer-name", "use-date-time-name"} {
 		if name, ok := r.s.Attr(ns.Presentation, a); ok {
-			f[i] = r.decls[i][string(name)]
+			if d := r.decls[i][string(name)]; d != nil {
+				f[i] = d.text
+				if !d.counted {
+					r.cleaned.Add(d.cleaned)
+					d.counted = true
+				}
+			}
 		}
 	}
 	return f
@@ -164,13 +177,13 @@ func (r *reader) presentation(serr error) []gofastcore.Part {
 				s.Skip()
 				p := gofastcore.Part{Kind: kind, Number: n}
 				p.Finish()
-				parts = append(parts, p)
-				uses = append(uses, slideUse{})
+				parts = append(room(parts), p)
+				uses = append(room(uses), slideUse{})
 				continue
 			}
 			p, u := r.slide(n)
-			parts = append(parts, p)
-			uses = append(uses, u)
+			parts = append(room(parts), p)
+			uses = append(room(uses), u)
 		}
 		serr = s.Err()
 		if serr == nil && !r.stopped && r.ctx.Err() == nil {
@@ -930,7 +943,7 @@ func fill(b gofastcore.Block, vals [numFields]string) (gofastcore.Block, bool) {
 func isMark(c rune) bool { return c >= 0xF8F0 && c <= 0xF8F4 }
 
 // isSpace is white space as core's text conventions mean it.
-func isSpace(c rune) bool { return unicode.IsSpace(c) }
+func isSpace(c rune) bool { return clean.IsSpace(c) }
 
 // moved returns where the place n of a text is once the bytes from at to
 // end are replaced by grow more: after them it moves by grow, within them

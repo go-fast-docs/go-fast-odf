@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/oleobject"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -356,13 +357,21 @@ func (r *reader) repack(member, mime string) ([]byte, error) {
 // the MathML gives none.
 func (r *reader) formula(sub *xmlscan.Scanner, c ctxt, dst *[]gofastcore.Block) {
 	m := &mathReader{s: sub}
-	text := strings.TrimSpace(m.elem("math"))
+	text := clean.TrimSpace(m.elem("math"))
 	if len(text) > maxFormula {
 		text = text[:maxFormula]
 		m.cut = true
 	}
-	text, _ = clean.String([]byte(text), clean.Prose)
-	star, _ := clean.String(m.starmath, clean.Prose)
+	// The bound is on the text as given: cleaning can write more bytes
+	// than it read (a code point from U+0080 to U+009F, a character
+	// split at the bound), and what it wrote past the bound is cut too.
+	text, cleaned := clean.StringCounts([]byte(text), clean.Prose)
+	star, n := clean.StringCounts(m.starmath, clean.Prose)
+	cleaned.Add(n)
+	if len(text) > maxFormula || len(star) > maxFormula {
+		text, star = charset.CutUTF8(text, maxFormula), charset.CutUTF8(star, maxFormula)
+		m.cut = true
+	}
 	attrs := map[string]string{gofastcore.AttrNotation: gofastcore.NotationPlain}
 	if star != "" {
 		attrs["starmath"] = star
@@ -373,6 +382,7 @@ func (r *reader) formula(sub *xmlscan.Scanner, c ctxt, dst *[]gofastcore.Block) 
 	if text == "" {
 		return
 	}
+	r.cleaned.Add(cleaned)
 	if m.cut {
 		r.lost(capFormula, 1)
 	}
@@ -419,9 +429,9 @@ func (m *mathReader) plain() string {
 		switch k {
 		case xmlscan.Text:
 			if m.size < maxFormula {
-				text = append(text, bytes.TrimSpace(s.Text())...)
+				text = append(text, clean.TrimSpaceBytes(s.Text())...)
 				m.size += len(s.Text())
-			} else if len(bytes.TrimSpace(s.Text())) > 0 {
+			} else if len(clean.TrimSpaceBytes(s.Text())) > 0 {
 				m.cut = true
 			}
 		case xmlscan.Start:
@@ -447,9 +457,9 @@ func (m *mathReader) elem(local string) string {
 		switch k {
 		case xmlscan.Text:
 			if m.size < maxFormula {
-				text = append(text, bytes.TrimSpace(s.Text())...)
+				text = append(text, clean.TrimSpaceBytes(s.Text())...)
 				m.size += len(s.Text())
-			} else if len(bytes.TrimSpace(s.Text())) > 0 {
+			} else if len(clean.TrimSpaceBytes(s.Text())) > 0 {
 				m.cut = true
 			}
 		case xmlscan.Start:
@@ -572,7 +582,7 @@ func (r *reader) chart(sub *xmlscan.Scanner, c ctxt, name string, dst *[]gofastc
 		case sub.Space() == ns.Chart && string(sub.Local()) == "axis":
 			dim = attrOf(sub, ns.Chart, "dimension")
 		case sub.Space() == ns.Chart && string(sub.Local()) == "title":
-			t, _ := clean.String(sub.AppendText(nil), clean.Prose)
+			t := r.plain(sub.AppendText(nil))
 			switch {
 			case sub.Depth() > depth+1 && dim == "x" && axisX == "":
 				axisX = cutLabel(t, &cuts)
@@ -587,7 +597,7 @@ func (r *reader) chart(sub *xmlscan.Scanner, c ctxt, name string, dst *[]gofastc
 			inHeader = true
 		case sub.Space() == ns.Table && string(sub.Local()) == "table-row":
 			n := asked(attrOf(sub, ns.Table, "number-rows-repeated"))
-			row, lostCols, cut := chartRow(sub)
+			row, lostCols, cut := r.chartRow(sub)
 			kept := min(n, int64(maxChartRows-len(rows)))
 			for range kept {
 				rows = append(rows, row)
@@ -628,7 +638,8 @@ func (r *reader) chart(sub *xmlscan.Scanner, c ctxt, name string, dst *[]gofastc
 		attrs[gofastcore.AttrName] = name
 	}
 	r.lost(capLabel, cuts)
-	need := gofastcore.BlockCost + gofastcore.CellCost*width*len(rows)
+	// What the table costs (tableCost), and its attributes.
+	need := gofastcore.BlockCost + (gofastcore.RowCost+gofastcore.CellCost*width)*len(rows)
 	for _, v := range attrs {
 		need += len(v)
 	}
@@ -654,7 +665,7 @@ func (r *reader) chart(sub *xmlscan.Scanner, c ctxt, name string, dst *[]gofastc
 // chartRow reads the cells of a row of a chart's table, and counts the
 // cells with text past the last column kept and the cells kept that were
 // cut.
-func chartRow(sub *xmlscan.Scanner) (row []string, lost, cut int64) {
+func (r *reader) chartRow(sub *xmlscan.Scanner) (row []string, lost, cut int64) {
 	depth := sub.Depth()
 	for {
 		k := sub.Next()
@@ -665,12 +676,12 @@ func chartRow(sub *xmlscan.Scanner) (row []string, lost, cut int64) {
 			continue
 		}
 		n := asked(attrOf(sub, ns.Table, "number-columns-repeated"))
-		v, _ := clean.String(sub.AppendText(nil), clean.Prose)
+		v := r.plain(sub.AppendText(nil))
 		kept := min(n, int64(maxChartCols-len(row)))
 		if len(v) > maxFormula {
-			// Cut where the bound is; a character split there becomes
-			// U+FFFD.
-			v, _ = clean.String([]byte(v[:maxFormula]), clean.Prose)
+			// Cut where the bound is, between characters: the bound is
+			// on the text as given.
+			v = charset.CutUTF8(v, maxFormula)
 			cut = satAdd(cut, kept)
 		}
 		for range kept {

@@ -53,6 +53,9 @@ func (r *reader) flatten(blocks []gofastcore.Block, keepBreaks, cell bool) (text
 		b := &blocks[i]
 		switch {
 		case b.Table != nil:
+			// Its text is the cell's, charged with it: what the table
+			// was charged is given back.
+			r.budget.Return(cost(b))
 			lines.AddTable(b.Table, b.DisplayWhole())
 		case b.Image != nil, apart(b),
 			b.Kind == gofastcore.KindThematicBreak && keepBreaks:
@@ -97,8 +100,7 @@ func (r *reader) note(p *para, ru run) {
 			if label == "" {
 				label = string(v)
 			}
-			marker, _ = clean.String([]byte(label), clean.Prose)
-			marker, markerCut = clean.LabelCut(marker)
+			marker, markerCut = clean.LabelCut(r.plain([]byte(label)))
 		case "note-body":
 			r.blocks(ctxt{hidden: reasons(&ru) & gofastcore.DisplayHidden}, &body)
 		}

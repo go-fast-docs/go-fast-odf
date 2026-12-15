@@ -340,7 +340,7 @@ func TestListOf(t *testing.T) {
 		`of:cell-content-is-between(1;10)`:                "",
 		``:                                                "",
 	} {
-		if got := listOf(cond); got != want {
+		if got, _ := listOf(cond); got != want {
 			t.Errorf("listOf(%q) = %q, want %q", cond, got, want)
 		}
 	}

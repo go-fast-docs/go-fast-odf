@@ -278,7 +278,8 @@ func (r *reader) formatNumber(ls *style.ListStyle, c *counters, depth int, lv st
 //
 // A format not known is written in decimal, which keeps the number if not
 // its look, and is counted (r.fmtPending, labelWritten): the document says
-// so in input.unread_content, once, naming each format.
+// so in text.numbering_format_unknown, once, in go-fast-core's words
+// (numbering.UnknownFormats).
 func (r *reader) number(n int, format string, sync bool, para string) string {
 	switch format {
 	case "1", "":
@@ -303,7 +304,7 @@ func (r *reader) number(n int, format string, sync bool, para string) string {
 		}
 		return string(b)
 	}
-	if f := coreFormat(format); f != "" {
+	if f := coreFormat(format); numbering.Known(f) {
 		lang := ""
 		if f == "ordinal" || f == "cardinalText" || f == "ordinalText" {
 			lang = r.labelLanguage(para)
@@ -377,18 +378,6 @@ func (r *reader) labelLanguage(para string) string {
 	return r.docLang
 }
 
-// maxNamedFormats bounds the numbering formats not known that the
-// document's warning names; numbers in any further one are counted
-// together.
-const maxNamedFormats = 8
-
-// unknownFormat is a numbering format not known and how many numbers of
-// labels given were written in decimal in its place.
-type unknownFormat struct {
-	format string
-	n      int
-}
-
 // labelWritten says what became of the label whose numbers were just
 // written (number): with a block, that it was given with that block, and
 // the numbers in formats not known are counted; with nil, that it was
@@ -400,7 +389,7 @@ func (r *reader) labelWritten(b *gofastcore.Block) {
 	}
 	if b != nil {
 		for _, f := range r.fmtPending {
-			r.countFormat(f, 1)
+			r.unknown.Add(f, 1)
 		}
 		if r.page != nil {
 			// On a drawn page a label given may yet be taken off its
@@ -437,37 +426,8 @@ func (r *reader) labelRemoved(b *gofastcore.Block) {
 		return
 	}
 	for _, f := range r.pageLabels[labelAt{b.Loc.Path, b.Loc.Offset}] {
-		r.countFormat(f, -1)
+		r.unknown.Add(f, -1)
 	}
-}
-
-func (r *reader) countFormat(format string, n int) {
-	for i := range r.unknownFormats {
-		if r.unknownFormats[i].format == format {
-			r.unknownFormats[i].n += n
-			return
-		}
-	}
-	if len(r.unknownFormats) < maxNamedFormats {
-		r.unknownFormats = append(r.unknownFormats, unknownFormat{format, n})
-		return
-	}
-	r.otherFormats += n
-}
-
-// unreadFormats adds to the content not read the numbers of labels
-// written in decimal because their numbering format is not known, each
-// format a kind of its own, named as the file names it.
-func (r *reader) unreadFormats() {
-	for _, u := range r.unknownFormats {
-		name, _ := clean.Bounded(u.format, 64)
-		r.unread = append(r.unread, gofastcore.Unread{N: u.n,
-			One:  "label number in the numbering format \"" + name + "\" (written in decimal)",
-			Many: "label numbers in the numbering format \"" + name + "\" (written in decimal)"})
-	}
-	r.unread = append(r.unread, gofastcore.Unread{N: r.otherFormats,
-		One:  "label number in another numbering format not known (written in decimal)",
-		Many: "label numbers in other numbering formats not known (written in decimal)"})
 }
 
 // list reads text:list.
@@ -541,7 +501,7 @@ func (r *reader) list(c ctxt, dst *[]gofastcore.Block) {
 		switch string(s.Local()) {
 		case "list-item":
 			start := -1
-			if n, err := num.Atoi(strings.TrimSpace(r.attr(ns.Text, "start-value"))); err == nil && n >= 0 {
+			if n, err := num.Atoi(clean.TrimSpace(r.attr(ns.Text, "start-value"))); err == nil && n >= 0 {
 				start = n
 			}
 			r.item(c, l, &itemCtx{list: l, depth: l.depth, start: start}, dst)
@@ -573,8 +533,7 @@ func (r *reader) item(c ctxt, l *listCtx, it *itemCtx, dst *[]gofastcore.Block) 
 		space, local := s.Space(), string(s.Local())
 		switch {
 		case space == ns.Text && local == "number":
-			v, _ := clean.String(s.AppendText(nil), clean.Prose)
-			given, givenCut = clean.LabelCut(v)
+			given, givenCut = clean.LabelCut(r.plain(s.AppendText(nil)))
 		case space == ns.Text && (local == "p" || local == "h"):
 			var use *itemCtx
 			if first {
@@ -608,7 +567,7 @@ func (r *reader) numberedParagraph(c ctxt, dst *[]gofastcore.Block) {
 	s := &r.s
 	name := r.attr(ns.Text, "style-name")
 	level := 1
-	if n, err := num.Atoi(strings.TrimSpace(r.attr(ns.Text, "level"))); err == nil && n > 0 {
+	if n, err := num.Atoi(clean.TrimSpace(r.attr(ns.Text, "level"))); err == nil && n > 0 {
 		level = min(n, 10)
 	}
 	id := r.attr(ns.Text, "list-id")
@@ -627,7 +586,7 @@ func (r *reader) numberedParagraph(c ctxt, dst *[]gofastcore.Block) {
 	}
 	l := &listCtx{style: r.set.List(r.sc, name), name: name, depth: level, count: count}
 	it := &itemCtx{list: l, depth: level, start: -1}
-	if n, err := num.Atoi(strings.TrimSpace(r.attr(ns.Text, "start-value"))); err == nil && n >= 0 {
+	if n, err := num.Atoi(clean.TrimSpace(r.attr(ns.Text, "start-value"))); err == nil && n >= 0 {
 		it.start = n
 	}
 	var given string
@@ -643,8 +602,7 @@ func (r *reader) numberedParagraph(c ctxt, dst *[]gofastcore.Block) {
 		}
 		switch {
 		case s.Space() == ns.Text && string(s.Local()) == "number":
-			v, _ := clean.String(s.AppendText(nil), clean.Prose)
-			given, givenCut = clean.LabelCut(v)
+			given, givenCut = clean.LabelCut(r.plain(s.AppendText(nil)))
 		case s.Space() == ns.Text && (string(s.Local()) == "p" || string(s.Local()) == "h"):
 			ps := r.paraStyle()
 			it.useParagraph(r, &ps)

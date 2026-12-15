@@ -142,7 +142,7 @@ func (r *reader) flatRows(c ctxt, t *tableIn, header bool) {
 	s := &r.s
 	r.lost(capNesting, 1)
 	depth := s.Depth()
-	for {
+	for !t.full {
 		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < depth {
 			return

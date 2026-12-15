@@ -648,9 +648,18 @@ func (r *reader) attrNote(c ctxt, dst *[]gofastcore.Block, space xmlscan.Space, 
 // note, as go-fast-html and go-fast-xml name it.
 const attrAttribute = "attribute"
 
+// plain is the text of b cleaned as prose, what cleaning did counted
+// (Result.Cleaned).
 func (r *reader) plain(b []byte) string {
-	v, removed := clean.String(b, clean.Prose)
-	r.removed += removed
+	v, n := clean.StringCounts(b, clean.Prose)
+	r.cleaned.Add(n)
+	return v
+}
+
+// verbatim is plain for text given as written (code): clean.Verbatim.
+func (r *reader) verbatim(b []byte) string {
+	v, n := clean.StringCounts(b, clean.Verbatim)
+	r.cleaned.Add(n)
 	return v
 }
 

@@ -89,7 +89,7 @@ func (r *reader) spanOf(ru *run) (gofastcore.Span, bool) {
 // span: core's blocktext keeps the span's offsets, joins it to the one
 // before when it says the same, and cleans the text.
 func (r *reader) add(p *para, ru *run, b []byte, m blocktext.Mode) {
-	removed := p.t.Removed
+	before := clean.Counts{Removed: p.t.Removed, Mapped: p.t.Mapped, Replaced: p.t.Replaced}
 	if sp, ok := r.spanOf(ru); ok {
 		h := p.t.Open(sp)
 		p.t.Append(b, m)
@@ -97,7 +97,9 @@ func (r *reader) add(p *para, ru *run, b []byte, m blocktext.Mode) {
 	} else {
 		p.t.Append(b, m)
 	}
-	r.removed += p.t.Removed - removed
+	n := clean.Counts{Removed: p.t.Removed - before.Removed, Mapped: p.t.Mapped - before.Mapped, Replaced: p.t.Replaced - before.Replaced}
+	r.cleaned.Add(n)
+	r.inText.Add(n)
 }
 
 // text appends character data, white space collapsed as OpenDocument
@@ -238,7 +240,7 @@ func (r *reader) inlineText(p *para, ru run, local []byte) {
 		}
 	case "s":
 		n := 1
-		if v, err := num.Atoi(strings.TrimSpace(r.attr(ns.Text, "c"))); err == nil && v > 0 {
+		if v, err := num.Atoi(clean.TrimSpace(r.attr(ns.Text, "c"))); err == nil && v > 0 {
 			n = min(v, maxSpaces)
 			r.lost(capSpaces, int64(v-n))
 		}
@@ -256,8 +258,7 @@ func (r *reader) inlineText(p *para, ru run, local []byte) {
 		// The label of a numbered heading or list item as the producer
 		// computed it.
 		v := s.AppendText(nil)
-		p.marker, _ = clean.String(v, clean.Prose)
-		p.marker, p.markerCut = clean.LabelCut(p.marker)
+		p.marker, p.markerCut = clean.LabelCut(r.plain(v))
 		p.hasMarker = p.marker != ""
 	case "note":
 		r.note(p, ru)
@@ -360,8 +361,7 @@ func (r *reader) script() {
 	from := r.at
 	href := r.attr(ns.XLink, "href")
 	lang := r.attr(ns.Script, "language")
-	code, removed := clean.String(s.AppendText(nil), clean.Verbatim)
-	r.removed += removed
+	code := r.verbatim(s.AppendText(nil))
 	code = strings.Trim(code, "\r\n")
 	if href != "" && odpkg.IsExternal(href) {
 		r.external[RefScript]++
@@ -439,13 +439,11 @@ func (r *reader) indexMark(p *para, local string) {
 
 func (r *reader) attrValue(local string) string {
 	v, _ := r.s.Attr(ns.Text, local)
-	out, removed := clean.String(v, clean.Prose)
-	r.removed += removed
-	return out
+	return r.plain(v)
 }
 
 func isMacro(href string) bool {
-	h := strings.ToLower(strings.TrimSpace(href))
+	h := strings.ToLower(clean.TrimSpace(href))
 	return strings.HasPrefix(h, "vnd.sun.star.script:") || strings.HasPrefix(h, "macro:") || strings.HasPrefix(h, "javascript:")
 }
 
@@ -526,7 +524,7 @@ func (r *reader) ruby(p *para, ru run) {
 		}
 		switch {
 		case s.Space() == ns.Text && string(s.Local()) == "ruby-text":
-			v, _ := clean.String(s.AppendText(nil), clean.Prose)
+			v := r.plain(s.AppendText(nil))
 			if v != "" {
 				r.literal(p, &ru, "("+v+")")
 			}

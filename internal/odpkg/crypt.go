@@ -75,7 +75,7 @@ type cipherSpec struct {
 }
 
 func b64(s string) ([]byte, error) {
-	s = strings.TrimSpace(s)
+	s = clean.TrimSpace(s)
 	if b, err := base64.StdEncoding.DecodeString(s); err == nil {
 		return b, nil
 	}

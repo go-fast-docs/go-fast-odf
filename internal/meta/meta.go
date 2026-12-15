@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
@@ -30,8 +31,10 @@ type Result struct {
 	// names (language, generator, authors, property names) cut at the
 	// length of a label, addresses cut at the length of an address.
 	CutValues, Keywords, UserDefined, CutNames, CutAddresses int
-	// Removed counts control characters removed.
-	Removed int
+	// Cleaned counts what cleaning did to the values given: the control
+	// characters removed, and the code points from U+0080 to U+009F read
+	// as windows-1252 characters or replaced by U+FFFD.
+	Cleaned clean.Counts
 	// Refresh is the address an auto-reload element tells a reader to
 	// load, or "".
 	Refresh string
@@ -215,6 +218,7 @@ func (res *Result) name(s string) string {
 // value reads the text of the current element, bounded, cleaned.
 func value(s *xmlscan.Scanner, res *Result) string {
 	var text []byte
+	cut := false
 	depth := s.Depth()
 	for {
 		k := s.Next()
@@ -232,9 +236,21 @@ func value(s *xmlscan.Scanner, res *Result) string {
 		}
 		text = text[:n]
 		res.CutValues++
+		cut = true
 	}
-	v, removed := clean.String(text, clean.Prose)
-	res.Removed += removed
+	v, n := clean.StringCounts(text, clean.Prose)
+	if len(v) > MaxValueBytes {
+		// The bound is on the value as given: cleaning can write more
+		// bytes than it read (a code point from U+0080 to U+009F). What
+		// is counted is what the part given was cleaned of.
+		v = strings.TrimRightFunc(charset.CutUTF8(v, MaxValueBytes), clean.IsSpace)
+		_, _, m := clean.StringMapCounts(text, clean.Prose)
+		_, n = clean.StringCounts(text[:m.Source(len(v))], clean.Prose)
+		if !cut {
+			res.CutValues++
+		}
+	}
+	res.Cleaned.Add(n)
 	return v
 }
 

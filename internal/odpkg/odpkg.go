@@ -231,7 +231,7 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Package, error) {
 		if rc, err := p.Open("mimetype"); err == nil {
 			said, _ := io.ReadAll(io.LimitReader(rc, 256))
 			rc.Close()
-			p.mime = clean.Label(strings.TrimSpace(string(said)))
+			p.mime = clean.Label(clean.TrimSpace(string(said)))
 		}
 	}
 	if p.Has(manifestName) {
@@ -583,7 +583,7 @@ func (p *Package) readManifest() error {
 		return string(v)
 	}
 	num := func(local string) int {
-		n, _ := number.Atoi(strings.TrimSpace(attr(local)))
+		n, _ := number.Atoi(clean.TrimSpace(attr(local)))
 		return n
 	}
 	for {
@@ -602,7 +602,7 @@ func (p *Package) readManifest() error {
 				if full != "/" {
 					cur = Canonical(full)
 				}
-				size, _ := number.ParseInt(strings.TrimSpace(attr("size")), 10, 64)
+				size, _ := number.ParseInt(clean.TrimSpace(attr("size")), 10, 64)
 				mt, cut := clean.LabelCut(attr("media-type"))
 				if cut {
 					p.cutLabels++
@@ -632,7 +632,7 @@ func (p *Package) readManifest() error {
 						if !ok {
 							v, _ = s.Attr(ns.LOExt, local)
 						}
-						n, _ := number.Atoi(strings.TrimSpace(string(v)))
+						n, _ := number.Atoi(clean.TrimSpace(string(v)))
 						return n
 					}
 					enc.ArgonIterates, enc.ArgonMemory, enc.ArgonLanes = argon("argon2-iterations"), argon("argon2-memory"), argon("argon2-lanes")

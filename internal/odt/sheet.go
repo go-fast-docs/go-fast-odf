@@ -57,6 +57,12 @@ type span struct {
 
 type sheetIn struct {
 	cells []sheetCell
+	// read are the counts of the text and values read in each cell that
+	// has any (reader.inText); readAt finds them by the cell's place, and
+	// a table made marks those of its cells given: a cell no table gives
+	// is not counted (unreadCells).
+	read   []cellCounts
+	readAt map[[2]int32]int
 	// blanks are the cells that show nothing and hold something
 	// (showsNothing), in row order, kept apart from cells so that the
 	// tables are the same with them and without; given says which a
@@ -75,6 +81,10 @@ type sheetIn struct {
 	// cells was: table.region_split is then said after the sheet has
 	// been told what it holds (sheet).
 	loneSplit int
+	// need is what the cells held take from the text budget in the
+	// tables made of them, with a RowCost for each row of cells
+	// (sheetCell.need).
+	need int64
 	// The rows of table:table-header-rows (print titles), from and to
 	// inclusive; hdrTo < hdrFrom when there are none.
 	hdrFrom, hdrTo int
@@ -98,6 +108,10 @@ type placed struct {
 // validation is what a content validation offers.
 type validation struct {
 	text string
+	// cleaned is what cleaning did to text, counted (Result.Cleaned)
+	// once a sheet gives the list, and only then: counted says it was.
+	cleaned clean.Counts
+	counted bool
 }
 
 // spreadsheet reads office:spreadsheet, which is current, into one part
@@ -217,7 +231,7 @@ func (r *reader) dbHeaders(parts []gofastcore.Part) {
 // parseDBRange reads a cell range address such as 'My Sheet'.A1:.C3 or
 // $Data.$A$1:$Data.$C$3. Both ends must be on one sheet.
 func parseDBRange(addr string) (dbRange, bool) {
-	addr = strings.TrimSpace(addr)
+	addr = clean.TrimSpace(addr)
 	split := -1
 	quoted := false
 	for i := 0; i < len(addr); i++ {
@@ -297,9 +311,9 @@ func (r *reader) readValidations() {
 			continue
 		}
 		name := r.attr(ns.Table, "name")
-		if text := listOf(r.attr(ns.Table, "condition")); text != "" {
+		if text, cleaned := listOf(r.attr(ns.Table, "condition")); text != "" {
 			if len(r.validations) < maxValidations {
-				r.validations[name] = validation{text: text}
+				r.validations[name] = validation{text: text, cleaned: cleaned}
 			} else if _, ok := r.validations[name]; !ok {
 				r.lost(capValidations, 1)
 			}
@@ -309,24 +323,24 @@ func (r *reader) readValidations() {
 
 // listOf reads a condition of the form cell-content-is-in-list(...): the
 // values one per line, or a reference to cells, written "=" and the
-// reference as the file gives it.
-func listOf(cond string) string {
+// reference as the file gives it; and what cleaning did to them.
+func listOf(cond string) (string, clean.Counts) {
 	const fn = "cell-content-is-in-list("
+	var cleaned clean.Counts
 	i := strings.Index(cond, fn)
 	if i < 0 {
-		return ""
+		return "", cleaned
 	}
-	in := strings.TrimSpace(cond[i+len(fn):])
+	in := clean.TrimSpace(cond[i+len(fn):])
 	if j := strings.LastIndexByte(in, ')'); j >= 0 {
-		in = strings.TrimSpace(in[:j])
+		in = clean.TrimSpace(in[:j])
 	}
 	if in == "" {
-		return ""
+		return "", cleaned
 	}
 	if in[0] != '"' {
 		ref := strings.TrimSuffix(strings.TrimPrefix(in, "["), "]")
-		v, _ := clean.String([]byte("="+ref), clean.Prose)
-		return v
+		return clean.StringCounts([]byte("="+ref), clean.Prose)
 	}
 	var values []string
 	var cur strings.Builder
@@ -349,11 +363,13 @@ func listOf(cond string) string {
 	values = append(values, cur.String())
 	var lines []string
 	for _, v := range values {
-		if v, _ := clean.String([]byte(v), clean.Prose); v != "" {
+		v, n := clean.StringCounts([]byte(v), clean.Prose)
+		cleaned.Add(n)
+		if v != "" {
 			lines = append(lines, v)
 		}
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n"), cleaned
 }
 
 // namedRanges reads table:named-expressions or table:database-ranges into
@@ -388,7 +404,7 @@ func (r *reader) namedRanges(sheet string) {
 		if sheet != "" && name != "" {
 			name = sheet + "!" + name
 		}
-		value, _ := clean.String([]byte(addr), clean.Prose)
+		value := r.plain([]byte(addr))
 		text := name + ": " + value
 		switch {
 		case name == "" && value == "":
@@ -435,6 +451,7 @@ func (r *reader) sheet(n int) gofastcore.Part {
 	row := 0
 	r.sheetBody(sh, &row, name)
 	part.Blocks = r.regions(sh, &part)
+	r.unreadCells(sh)
 	if sh.noValue > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTableFormulaNoValue, strconv.FormatInt(sh.noValue, 10)+" formulas are stored without a result; their cells are empty")
 	}
@@ -589,6 +606,7 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 			continue
 		}
 		covered := string(s.Local()) == "covered-table-cell"
+		mark := r.inText // what the cell's text and value add (sheetIn.read)
 		// The cell's attributes, in one pass over them; what they hold
 		// is the scanner's until the next token, and is taken before the
 		// cell's content is read.
@@ -623,7 +641,9 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 		if len(a.formula) > 0 {
 			formula = string(a.formula)
 		}
-		value, valueCut := a.value(vt)
+		// What cleaning did to the value is counted where the value is
+		// given: as the cell's text, or as its detail.
+		value, valueCut, valueCleaned := a.value(vt)
 		formulaCut := false
 		clear(content)
 		content = content[:0]
@@ -647,6 +667,9 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 			if vt == "boolean" {
 				text = strings.ToUpper(value)
 			}
+			r.cleaned.Add(valueCleaned)
+			r.inText.Add(valueCleaned)
+			valueCleaned = clean.Counts{}
 		}
 		if statedEmpty {
 			text, spans, hid = showsNoValue(vt, value, text, spans, hid)
@@ -690,6 +713,10 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 			case value == text:
 				more.value = ""
 			}
+			if more.value != "" {
+				r.cleaned.Add(valueCleaned)
+				r.inText.Add(valueCleaned)
+			}
 		}
 		if r.opts.Spans {
 			for _, sp := range spans {
@@ -702,6 +729,13 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 		if more != (cellMore{}) {
 			m := more // on the heap only when the cell has more
 			c.more = &m
+		}
+		if n := subCounts(r.inText, mark); n != (clean.Counts{}) {
+			if past {
+				r.notGiven(n) // left out
+			} else {
+				sh.read = append(sh.read, cellCounts{row: top, col: col, n: n})
+			}
 		}
 		if past {
 			switch {
@@ -752,21 +786,33 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 	}
 	// The row's cells, once for every row it stands for. The cells a
 	// sheet holds before its tables are made are bounded by what they
-	// take in memory (heldCell bytes each) against the text the document
-	// may still hold, so that a few bytes repeated cannot fill memory;
-	// the tables then charge the budget in full.
+	// take in memory (heldCell bytes each), and by what the tables made
+	// of them will take from the text budget (rowNeed: the row, its
+	// cells and their details, as tableCost counts them), against the
+	// text the document may still hold, so that a few bytes repeated
+	// cannot fill memory and no more rows are read than the tables can
+	// keep; the tables then charge the budget in full.
 	// What bounds left out is counted for the rows given, not for rows
 	// a limit stopped before.
+	var rowNeed int64
+	if len(cells) > 0 {
+		rowNeed = gofastcore.RowCost
+		for i := range cells {
+			rowNeed += cells[i].need()
+		}
+	}
 	rr := top
 	for ; rr < *row && len(cells) > 0; rr++ {
 		if r.maxCells >= 0 && r.cells+int64(len(cells)) > r.maxCells {
 			r.stop("the limit on table cells was reached; the workbook is cut off there")
 			break
 		}
-		if r.budget != nil && int64(len(sh.cells)+len(sh.blanks)+len(cells))*heldCell > r.budget.Left() {
+		if r.budget != nil && (int64(len(sh.cells)+len(sh.blanks)+len(cells))*heldCell > r.budget.Left() ||
+			gofastcore.BlockCost+sh.need+rowNeed > r.budget.Left()) {
 			r.stop(textCut)
 			break
 		}
+		sh.need += rowNeed
 		r.cells += int64(len(cells))
 		for _, c := range cells {
 			c.row = int32(rr)
@@ -888,8 +934,9 @@ func (a *cellAttrs) read(s *xmlscan.Scanner) {
 }
 
 // value returns the value a cell of the value type vt stores, as the
-// file writes it, and whether it was cut at maxValue.
-func (a *cellAttrs) value(vt string) (string, bool) {
+// file writes it, whether it was cut at maxValue, and what cleaning did
+// to it.
+func (a *cellAttrs) value(vt string) (string, bool, clean.Counts) {
 	var v []byte
 	switch vt {
 	case "date":
@@ -901,12 +948,13 @@ func (a *cellAttrs) value(vt string) (string, bool) {
 	case "string":
 		v = a.str
 	case "":
-		return "", false
+		return "", false, clean.Counts{}
 	default:
 		v = a.number
 	}
-	out, _ := clean.String(v, clean.Prose)
-	return clean.Bounded(out, maxValue)
+	out, n := clean.StringCounts(v, clean.Prose)
+	out, cut := clean.Bounded(out, maxValue)
+	return out, cut, n
 }
 
 // valueType returns office:value-type as a string, the usual ones
@@ -1166,6 +1214,42 @@ func rangeRef(r0, c0, r1, c1 int) string {
 	return cellRef(r0, c0) + ":" + cellRef(r1, c1)
 }
 
+// cellCounts are the counts of the text read in the cell at row, col.
+type cellCounts struct {
+	row, col int
+	n        clean.Counts
+	given    bool
+}
+
+// givenCells marks given the counts of the cells of a table made.
+func (sh *sheetIn) givenCells(cells []sheetCell) {
+	if len(sh.read) == 0 {
+		return
+	}
+	if sh.readAt == nil {
+		sh.readAt = make(map[[2]int32]int, len(sh.read))
+		for i, c := range sh.read {
+			sh.readAt[[2]int32{int32(c.row), int32(c.col)}] = i
+		}
+	}
+	for _, c := range cells {
+		if i, ok := sh.readAt[[2]int32{c.row, c.col}]; ok {
+			sh.read[i].given = true
+		}
+	}
+}
+
+// unreadCells takes off the counts of the cells that no table made
+// gives: those a limit left out.
+func (r *reader) unreadCells(sh *sheetIn) {
+	for _, c := range sh.read {
+		if !c.given {
+			r.notGiven(c.n)
+		}
+	}
+	sh.read, sh.readAt = nil, nil
+}
+
 // region is a rectangle of a sheet written as one table.
 type region struct {
 	r0, c0, r1, c1 int
@@ -1184,6 +1268,7 @@ func (r *reader) regions(sh *sheetIn, part *gofastcore.Part) []gofastcore.Block 
 			return false
 		}
 		rects = append(rects, region{r0: reg.r0, c0: reg.c0, r1: reg.r1, c1: reg.c1})
+		sh.givenCells(reg.cells)
 		return true
 	}
 	split := 0
@@ -1266,6 +1351,12 @@ func (r *reader) regions(sh *sheetIn, part *gofastcore.Part) []gofastcore.Block 
 		var one []gofastcore.Block
 		if !r.emit(&one, note) {
 			break
+		}
+		if !v.counted {
+			// Counted once, where a sheet first gives the list.
+			r.cleaned.Add(v.cleaned)
+			v.counted = true
+			r.validations[name] = v
 		}
 		// A list stands at the first cell it is for.
 		notes = append(notes, sheetItem{row: b[0], col: b[1], rank: rankList, block: one[0]})
@@ -1531,14 +1622,17 @@ func rowRuns(cells []sheetCell) []region {
 	return out
 }
 
-// sheetTable writes a region as a table block, charging its cells. It
-// reports false if the budget ran out. The cells that show nothing in
+// sheetTable writes a region as a table block, charging it by
+// go-fast-core's rule (tableCost: BlockCost, RowCost for each row,
+// CellCost for each cell of its rectangle and its text, DetailCost and
+// the strings of each entry of Table.Cells). It reports false if the
+// budget ran out. The cells that show nothing in
 // its rectangle (sheetIn.blanks) give their entries, among those of its
 // other cells in row order, and take what they hold from the budget; the
 // table is otherwise as without them.
 func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bool {
 	h, w := reg.r1-reg.r0+1, reg.c1-reg.c0+1
-	need := gofastcore.BlockCost + gofastcore.CellCost*h*w
+	need := gofastcore.BlockCost + (gofastcore.RowCost+gofastcore.CellCost*w)*h
 	entries := 0 // the entries of Table.Cells, made in one piece
 	for _, c := range reg.cells {
 		need += len(c.text)
@@ -1555,6 +1649,7 @@ func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bo
 		}
 		entries++
 	})
+	need += gofastcore.DetailCost * entries
 	if !r.budget.Take(need) {
 		r.stop(textCut)
 		return false
@@ -1619,6 +1714,20 @@ func (r *reader) sheetTable(sh *sheetIn, reg region, out *[]gofastcore.Block) bo
 	*out = append(*out, gofastcore.Block{Kind: gofastcore.KindTable, Origin: gofastcore.OriginInferred, Table: t, Display: all,
 		Loc: gofastcore.Location{Range: rangeRef(reg.r0, reg.c0, reg.r1, reg.c1)}})
 	return true
+}
+
+// need is what the cell takes from the text budget in the table made of
+// it: CellCost and its text, and DetailCost and the strings of its entry
+// in Table.Cells where it has one (tableCost).
+func (c *sheetCell) need() int64 {
+	n := int64(gofastcore.CellCost + len(c.text))
+	if c.typ != 0 || c.more != nil {
+		n += gofastcore.DetailCost
+	}
+	if m := c.more; m != nil {
+		n += int64(len(m.formula) + len(m.value) + len(m.href))
+	}
+	return n
 }
 
 // detail gives a cell's entry for Table.Cells, at row and col of its

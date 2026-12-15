@@ -26,6 +26,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/order"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/meta"
@@ -73,8 +74,10 @@ type Result struct {
 	// Active counts the active content of the body by kind: scripts,
 	// links and fields that run macros, event handlers, DDE connections.
 	Active Actives
-	// Removed counts the control characters removed from the text.
-	Removed int
+	// Cleaned counts what cleaning did to the text: the control
+	// characters removed, and the code points from U+0080 to U+009F read
+	// as windows-1252 characters or replaced by U+FFFD.
+	Cleaned clean.Counts
 	// External counts the references to files or addresses outside the
 	// document by kind; Warnings has their input.external_reference.
 	External Refs
@@ -128,9 +131,16 @@ type reader struct {
 
 	stopped  bool
 	limitMsg string
-	removed  int
-	clamped  int
-	tracked  bool
+	// cleaned counts what cleaning did to the text given (Result.Cleaned).
+	cleaned clean.Counts
+	// inText is the part of cleaned that the text of paragraphs and the
+	// values of a sheet's cells make, counted as they are read: what a
+	// limit then leaves out (a paragraph, the rows of a table, a sheet's
+	// cells no table gives) is taken off again (notGiven), so that only
+	// text given is counted.
+	inText  clean.Counts
+	clamped int
+	tracked bool
 
 	maxCells int64
 	cells    int64
@@ -166,7 +176,7 @@ type reader struct {
 	handout *handoutPage
 	// decls are a presentation's header, footer and date declarations,
 	// by name (fieldHeader, fieldFooter, fieldDateTime).
-	decls [3]map[string]string
+	decls [3]map[string]*declText
 
 	deletions map[string]*deletion
 	usedDel   map[string]bool
@@ -202,22 +212,24 @@ type reader struct {
 	scriptsRead map[string]bool     // the members read as the code of a text:script
 	unread      []gofastcore.Unread // content not read, by kind, in the order met
 	// The numbering formats not known (lists.go): those of the label
-	// being written, those of the labels given with how many numbers
-	// each, the numbers past the formats named, and, on a drawn page,
-	// the formats of each label given, by where its block is.
-	fmtPending     []string
-	unknownFormats []unknownFormat
-	otherFormats   int
-	pageLabels     map[labelAt][]string
-	docLang        string // the document's language (dc:language), "" if none
-	validations    map[string]validation
-	dbRanges       []dbRange // database ranges with a header row
-	delOrder       []string  // deletion ids in document order
+	// being written, the numbers of the labels given counted by format,
+	// and, on a drawn page, the formats of each label given, by where
+	// its block is.
+	fmtPending  []string
+	unknown     numbering.UnknownFormats
+	pageLabels  map[labelAt][]string
+	docLang     string // the document's language (dc:language), "" if none
+	validations map[string]validation
+	dbRanges    []dbRange // database ranges with a header row
+	delOrder    []string  // deletion ids in document order
 
 	seq int // counts block-level elements
 
 	cur  *para // the paragraph being read, if any
 	held int   // bytes held by the paragraphs cur stands in
+	// heldRows is what the rows of the tables being read take from the
+	// text budget at the least (tableIn.held), held until each is made.
+	heldRows int64
 	// Paragraphs read and done with, their buffers kept for the next;
 	// one read within another takes its own.
 	freeParas []*para
@@ -225,7 +237,7 @@ type reader struct {
 	rowCells   []sheetCell        // sheetRow's buffer of a row's cells
 	cellStyles cellStyles         // the cell styles resolved last (cellStyle)
 	lastPara   lastStyle          // the last paragraph style resolved (paraStyle)
-	cellBlocks []gofastcore.Block // sheetRow's buffer of a cell's blocks
+	cellBlocks []gofastcore.Block // sheetRow's and row's buffer of a cell's blocks, taken while in use
 
 	// A text document's body (textBody) is read into body; spill moves
 	// what body holds to spilled from time to time, so that the body is
@@ -312,8 +324,9 @@ func Read(ctx context.Context, pkg *odpkg.Package, set *style.Set, opts *gofastc
 	r.events(set.Active.Events, set.Active.EventsPast, nil)
 	r.lost(capModules, int64(set.Active.ModulesPast+r.modulesPast))
 	r.macros(append(set.Active.Modules, r.bodyModules...))
-	// Said with those removed from the metadata, in one warning.
-	res.Removed = r.removed
+	// Said with what cleaning did to the metadata, in one warning of
+	// each code.
+	res.Cleaned = r.cleaned
 	// What the metadata and manifest lost, with what the body lost that
 	// belongs to no part: one warning per bound.
 	r.lost(capMetaValue, cfg.Lost.MetaValues)
@@ -354,9 +367,12 @@ func Read(ctx context.Context, pkg *odpkg.Package, set *style.Set, opts *gofastc
 		res.Warnings = append(res.Warnings, gofastcore.Warning{Code: gofastcore.WarnInputExternalReference, Severity: gofastcore.SeverityWarning,
 			Message: gofastcore.ExternalReferenceMessage(n, r.external.Detail())})
 	}
+	if msg := r.unknown.Message(); msg != "" {
+		res.Warnings = append(res.Warnings, gofastcore.Warning{Code: gofastcore.WarnTextNumberingFormatUnknown, Severity: gofastcore.SeverityWarning,
+			Message: msg})
+	}
 	// One warning for all the kinds, worded as every go-fast library
 	// words it.
-	r.unreadFormats()
 	if msg := gofastcore.UnreadContentMessage(r.unread); msg != "" {
 		res.Warnings = append(res.Warnings, gofastcore.Warning{Code: gofastcore.WarnInputUnreadContent, Severity: gofastcore.SeverityWarning,
 			Message: msg})
@@ -570,6 +586,17 @@ func (r *reader) stop(msg string) {
 	r.s.Abort(errStop)
 }
 
+// notGiven takes off the counts of text read that a limit left out (inText).
+func (r *reader) notGiven(n clean.Counts) {
+	r.cleaned = subCounts(r.cleaned, n)
+	r.inText = subCounts(r.inText, n)
+}
+
+// subCounts is a less b.
+func subCounts(a, b clean.Counts) clean.Counts {
+	return clean.Counts{Removed: a.Removed - b.Removed, Mapped: a.Mapped - b.Mapped, Replaced: a.Replaced - b.Replaced}
+}
+
 // textCut is the message of the limit.exceeded a full text budget
 // raises, worded by core as every library words it.
 var textCut = gofastcore.TextLimitMessage("the document is cut off there")
@@ -607,13 +634,37 @@ func (r *reader) newPart() bool {
 }
 
 // cost is what emit charged for a block: an image's link counts as a
-// link target over text does.
+// link target over text does. A table's is what its rows, cells and the
+// details of its cells cost (tableCost), which the reader of the table
+// charged as it made them.
 func cost(b *gofastcore.Block) int64 {
-	n := gofastcore.BlockCost + len(b.Text) + len(b.Marker)
+	n := int64(gofastcore.BlockCost + len(b.Text) + len(b.Marker))
 	if b.Image != nil {
-		n += len(b.Image.Href)
+		n += int64(len(b.Image.Href))
 	}
-	return int64(n)
+	if b.Table != nil {
+		n += tableCost(b.Table)
+	}
+	return n
+}
+
+// tableCost is what a table's rows, cells and the details of its cells
+// take from the text budget beyond the block's BlockCost, by
+// go-fast-core's rule: RowCost for each row, CellCost and its text for
+// each cell, DetailCost and its strings for each detail. Merges and
+// display entries take nothing.
+func tableCost(t *gofastcore.Table) int64 {
+	var n int64
+	for _, row := range t.Rows {
+		n += gofastcore.RowCost
+		for _, c := range row {
+			n += int64(gofastcore.CellCost + len(c))
+		}
+	}
+	for _, d := range t.Cells {
+		n += int64(gofastcore.DetailCost + len(d.Href) + len(d.Formula) + len(d.Value))
+	}
+	return n
 }
 
 // alive checks for cancellation now and then.
@@ -859,7 +910,7 @@ func (r *reader) userFields() {
 		value := ""
 		for _, a := range []string{"string-value", "value", "date-value", "time-value", "boolean-value"} {
 			if v, ok := s.Attr(ns.Office, a); ok {
-				value, _ = clean.String(v, clean.Prose)
+				value = r.plain(v)
 				break
 			}
 		}
@@ -929,7 +980,7 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 	level := 0
 	isHeader := false
 	if heading {
-		if n, err := num.Atoi(strings.TrimSpace(r.attr(ns.Text, "outline-level"))); err == nil && n > 0 {
+		if n, err := num.Atoi(clean.TrimSpace(r.attr(ns.Text, "outline-level"))); err == nil && n > 0 {
 			level = n
 		} else if ps.Outline > 0 {
 			level = ps.Outline
@@ -940,7 +991,7 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 		isHeader = r.attr(ns.Text, "is-list-header") == "true"
 		if r.attr(ns.Text, "restart-numbering") == "true" {
 			start := 1
-			if n, err := num.Atoi(strings.TrimSpace(r.attr(ns.Text, "start-value"))); err == nil && n >= 0 {
+			if n, err := num.Atoi(clean.TrimSpace(r.attr(ns.Text, "start-value"))); err == nil && n >= 0 {
 				start = n
 			}
 			r.outline.restart(level, start)
@@ -951,6 +1002,7 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 	}
 	p := r.newPara()
 	defer r.freePara(p)
+	mark := r.inText // what the text read in it adds, if it is left out
 	p.t.KeepIndent, p.t.KeepStated = c.cell, c.cell
 	// A paragraph in a paragraph (a text box anchored in it, a note) has
 	// a buffer of its own while the outer one is held: both count.
@@ -1039,6 +1091,9 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 	switch {
 	case b.Text != "":
 		if !r.emit(dst, b) {
+			// Not given, nor what stands after it: the text read in it
+			// is not counted.
+			r.notGiven(subCounts(r.inText, mark))
 			r.labelWritten(nil)
 			return
 		}
@@ -1051,6 +1106,7 @@ func (r *reader) paragraph(c ctxt, heading bool, item *itemCtx, dst *[]gofastcor
 		// A block with no text, which only flatten reads. It carries
 		// what hides the paragraph, as a line with text does.
 		if !r.emit(dst, gofastcore.Block{Kind: gofastcore.KindParagraph, Display: c.hidden | p.hidden, Loc: b.Loc}) {
+			r.notGiven(subCounts(r.inText, mark))
 			return
 		}
 	}
@@ -1176,15 +1232,19 @@ func (r *reader) storedLoc(from int64) gofastcore.Location {
 // memberLoc is the place of the bytes from from to end of a stream of
 // the package, for a block of the stored part: the stream is named
 // unless the file is flat, whose streams are the file itself. A name
-// that cannot be given as a path (gofastcore.PathOK) gives no place,
-// since the offsets would not be in the source.
+// with a control character is named as gofastcore.PathEscape writes it
+// ("Scripts/a%01.js"), which gofastcore.PathUnescape gives back. A name
+// that cannot be given as a path even so (gofastcore.PathOK: one that is
+// not valid UTF-8) gives no place, since the offsets would not be in the
+// source.
 func (r *reader) memberLoc(member string, from, end int64) gofastcore.Location {
 	l := gofastcore.Location{Offset: from, Length: max(end-from, 0)}
 	if !r.pkg.Flat() {
-		if !gofastcore.PathOK(member) {
+		path := gofastcore.PathEscape(member)
+		if !gofastcore.PathOK(path) {
 			return gofastcore.Location{}
 		}
-		l.Path = member
+		l.Path = path
 	}
 	return l
 }
