@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -546,6 +547,69 @@ func TestPictureInks(t *testing.T) {
 	checkInks(t, "in a flat file", func(m gofastcore.ImageMode) *gofastcore.Document {
 		return extract(t, flat, &gofastcore.Options{Images: m})
 	}, "inline-"+hex.EncodeToString(sum[:8]))
+}
+
+// TestPictureAnyWorkers: many pictures of one part are the same, each with
+// its data in the same block, and so are the warnings, for any number of
+// workers and under any limit.
+func TestPictureAnyWorkers(t *testing.T) {
+	stored := make([][]byte, 5)
+	for i := range stored {
+		g := make(grid, 30+10*i)
+		for y := range g {
+			row := make([]byte, 50)
+			for x := range row {
+				row[x] = 'a' + byte((x*x*7+y*13+x*y*i)%26)
+			}
+			g[y] = string(row)
+		}
+		stored[i] = g.png(t)
+	}
+	stored[4] = stored[4][:len(stored[4])-30]
+	members := make([]member, len(stored))
+	for i, data := range stored {
+		members[i] = member{name: fmt.Sprintf("Pictures/%d.png", i), data: string(data)}
+	}
+	var body strings.Builder
+	for i := range 20 {
+		body.WriteString(`<text:p>` + turnedFrame([]string{"", `draw:style-name="H"`, `draw:style-name="V"`}[i%3], members[i%5].name, float64(i%4*90)) + `</text:p>`)
+	}
+	file := bodyDoc(t, textMIME, mirrorStyles, `<office:text>`+body.String()+`</office:text>`, members...)
+	for _, limit := range []int64{0, 60_000, 20_000, 12_000} {
+		var first []byte
+		for _, workers := range []int{1, 2, 7} {
+			doc := extract(t, file, &gofastcore.Options{Images: gofastcore.ImagesData, Workers: workers, Limits: gofastcore.Limits{MaxDecodedBytes: limit}})
+			js, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == nil {
+				first = js
+			} else if !bytes.Equal(first, js) {
+				t.Errorf("limit %d: %d workers give another document", limit, workers)
+			}
+			if limit == 0 && len(images(doc)) != 20 {
+				t.Errorf("%d images", len(images(doc)))
+			}
+		}
+	}
+}
+
+// TestPictureInLastPart: a picture of the last part, which is still
+// being made when all is read, is there as the document shows it.
+func TestPictureInLastPart(t *testing.T) {
+	big := make(grid, 500)
+	for y := range big {
+		big[y] = strings.Repeat("abcdefg", 100)
+	}
+	file := bodyDoc(t, slideMIME, mirrorStyles, `<office:presentation><draw:page/><draw:page/><draw:page>`+turnedFrame("", "Pictures/a.png", 90)+`</draw:page></office:presentation>`,
+		member{name: "Pictures/a.png", data: string(big.png(t))})
+	for _, workers := range []int{1, 4} {
+		got := images(extract(t, file, &gofastcore.Options{Images: gofastcore.ImagesData, Workers: workers}))
+		if len(got) != 1 || got[0].ID != "Pictures/a.png-r90" || got[0].Data == nil || readGrid(t, got[0].Data) != big.shown(false, false, 1) {
+			t.Errorf("%d workers: %d images", workers, len(got))
+		}
+	}
 }
 
 // TestPictureAsShownCancelled: the end of the context while a picture is

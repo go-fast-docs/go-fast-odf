@@ -475,10 +475,12 @@ func (e *Extractor) extract(ctx context.Context, r *input, size int64, opts *gof
 	if o.Images != gofastcore.ImagesNone {
 		// The first block that shows a picture has its data, as it is
 		// shown there.
-		var pictures picture.Delivery
+		pictures := picture.NewDelivery(ctx, o.Workers)
+		defer pictures.Close()
 		for i := range doc.Parts {
-			pictures.Part(ctx, &doc.Parts[i], res.Marks)
+			pictures.Part(&doc.Parts[i], res.Marks, nil)
 		}
+		pictures.End()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
