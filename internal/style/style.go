@@ -72,6 +72,7 @@ type Style struct {
 	noBgObj   Tri        // On: the slide does not show its master's objects
 	hf        [NumHF]Tri // Off: the page does not show its header, footer, date or number
 	mirror    uint8      // style:mirror, as mirrorSaid and the others
+	clip      *Clip      // fo:clip, nil for none said
 	name      string
 	// lang is the language the style's text properties state for its
 	// text: fo:language, with fo:country after a hyphen where there is
@@ -547,12 +548,15 @@ func (set *Set) Read(s *xmlscan.Scanner, sc Scope) error {
 				// complex colours LibreOffice writes) is not.
 				s.Skip()
 			case "graphic-properties":
-				// How the picture of a frame is mirrored. What it holds
+				// How the picture of a frame is mirrored and cropped. What it holds
 				// (a list style, columns, a background image) is read as
 				// it would be without.
 				if cur != nil {
 					if v, ok := s.Attr(ns.Style, "mirror"); ok {
 						cur.mirror = mirrorOf(string(v))
+					}
+					if v, ok := s.Attr(ns.FO, "clip"); ok {
+						cur.clip = clipOf(string(v))
 					}
 				}
 			case "table-cell-properties", "table-row-properties", "table-column-properties", "section-properties",
@@ -1366,6 +1370,48 @@ func (set *Set) Mirror(sc Scope, family, name string) (across, down bool) {
 		}
 	}
 	return false, false
+}
+
+// Clip is what a style cuts off the picture of a frame (fo:clip): how far
+// in from each of its edges, in points, of the picture at the size it is
+// stored with. One below zero adds a border.
+type Clip struct{ Top, Right, Bottom, Left float64 }
+
+// noClip is what a style says that cuts off nothing.
+var noClip Clip
+
+// clipOf reads an fo:clip: "auto", or "rect(top, right, bottom, left)",
+// with commas or white space between the lengths, each of which may be
+// "auto". Anything else cuts off nothing.
+func clipOf(v string) *Clip {
+	v, ok := strings.CutPrefix(clean.TrimSpace(v), "rect(")
+	if !ok {
+		return &noClip
+	}
+	sides := strings.FieldsFunc(strings.TrimSuffix(v, ")"), func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r' })
+	if len(sides) != 4 {
+		return &noClip
+	}
+	var at [4]float64
+	for i, side := range sides {
+		at[i], _ = Coordinate(side)
+	}
+	if at == ([4]float64{}) {
+		return &noClip // of most: LibreOffice writes one for every picture
+	}
+	return &Clip{at[0], at[1], at[2], at[3]}
+}
+
+// Clip returns what the style of a frame, of the family "graphic" or
+// "presentation", cuts off the picture in it: fo:clip, of the nearest
+// style that says.
+func (set *Set) Clip(sc Scope, family, name string) Clip {
+	for _, st := range set.chain(sc, family, name) {
+		if st.clip != nil {
+			return *st.clip
+		}
+	}
+	return noClip
 }
 
 // What a style's style:mirror says.

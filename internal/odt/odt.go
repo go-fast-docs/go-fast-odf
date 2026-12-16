@@ -189,8 +189,9 @@ type reader struct {
 	lists   listState
 	outline counters
 	images  map[string]imageInfo
-	data    map[string][]byte // the bytes of the pictures read, by ID
-	marks   *picture.Marks    // the pictures shown turned or mirrored
+	data    map[string][]byte     // the bytes of the pictures read, by ID
+	res     map[string][2]float64 // the resolution of those that are cropped, across and down
+	marks   *picture.Marks        // the pictures shown turned or mirrored
 	// The members of pictures whose bytes could not be read: each once,
 	// the first maxUnreadPictures named.
 	unreadSeen map[string]bool

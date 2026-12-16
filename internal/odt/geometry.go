@@ -1,6 +1,8 @@
 package odt
 
 import (
+	"bytes"
+	"encoding/binary"
 	"math"
 	"strconv"
 	"strings"
@@ -45,19 +47,37 @@ func (r *reader) shapeBox() (gofastcore.Rect, bool) {
 	return gofastcore.Rect{}, false
 }
 
-// pictureTurn returns the position nearest to how the frame whose Start
-// is current shows its picture: mirrored by its graphic style
-// (style:mirror) and then turned by draw:transform. A group's transform
-// and a mirror for odd or even pages alone are not looked at.
-func (r *reader) pictureTurn() picture.Turn {
+// shown is how a frame shows its picture: what it cuts off it, in points
+// of the picture at the size it is stored with, and the position of what
+// is left.
+type shown struct {
+	clip style.Clip
+	turn picture.Turn
+}
+
+// pictureShown returns how the frame whose Start is current shows its
+// picture: cropped by its graphic style (fo:clip), then mirrored by it
+// (style:mirror), and then turned by draw:transform, to the nearest
+// position. A group's transform and a mirror for odd or even pages alone
+// are not looked at.
+//
+// The crop is of the picture as it is stored, also where it is mirrored:
+// what is cut off at its left is then missing at the right. A file of
+// LibreOffice's with two halves of one picture, one of them mirrored,
+// shows it: they meet only so.
+func (r *reader) pictureShown() shown {
 	if r.opts.Images == gofastcore.ImagesNone {
-		return 0
+		return shown{}
 	}
+	var clip style.Clip
 	var across, down bool
-	if name := r.attr(ns.Draw, "style-name"); name != "" {
-		across, down = r.set.Mirror(r.sc, "graphic", name)
-	} else if name := r.attr(ns.Presentation, "style-name"); name != "" {
-		across, down = r.set.Mirror(r.sc, "presentation", name)
+	family, name := "graphic", r.attr(ns.Draw, "style-name")
+	if name == "" {
+		family, name = "presentation", r.attr(ns.Presentation, "style-name")
+	}
+	if name != "" {
+		clip = r.set.Clip(r.sc, family, name)
+		across, down = r.set.Mirror(r.sc, family, name)
 	}
 	m := identity
 	if t, ok := r.s.Attr(ns.Draw, "transform"); ok {
@@ -69,7 +89,64 @@ func (r *reader) pictureTurn() picture.Turn {
 	if down {
 		m.c, m.d = -m.c, -m.d
 	}
-	return picture.Of(m.a, m.b, m.c, m.d)
+	return shown{clip, picture.Of(m.a, m.b, m.c, m.d)}
+}
+
+// place makes img, a picture as it is stored, describe it as it is shown
+// (picture.Marks). res returns its resolution (resolution), with which the
+// crop is measured.
+func (r *reader) place(img *gofastcore.Image, format string, as shown, res func() (across, down float64)) {
+	var cut picture.Cut
+	if c := as.clip; c.Left > 0 || c.Top > 0 || c.Right > 0 || c.Bottom > 0 {
+		if img.Width <= 0 || img.Height <= 0 {
+			// What part of it is cut off is not known.
+			r.marks.Keep(img, "the document crops it, so that its data holds more than the document shows, and its size cannot be read here")
+			return
+		}
+		across, down := res()
+		w, h := float64(img.Width)/across*72, float64(img.Height)/down*72
+		cut = picture.Cut{Left: c.Left / w, Top: c.Top / h, Right: c.Right / w, Bottom: c.Bottom / h}
+	}
+	r.marks.Place(img, format, cut, as.turn)
+}
+
+// maxHead is how much of a picture's file is looked at for its
+// resolution.
+const maxHead = 64 << 10
+
+// resolution returns the pixels to an inch, across and down, of the
+// picture whose file begins with head: what a PNG says in its pHYs or a
+// JPEG in its JFIF segment, and 96 where the file says none. A style's
+// fo:clip is measured with it: the crops of the files tried have the
+// proportions of their frames only so.
+func resolution(head []byte) (across, down float64) {
+	head = head[:min(len(head), maxHead)]
+	const inch = 0.0254 // metres
+	if data, ok := bytes.CutPrefix(head, []byte("\x89PNG\r\n\x1a\n")); ok {
+		for len(data) >= 8 {
+			n, kind := int64(binary.BigEndian.Uint32(data)), string(data[4:8])
+			if data = data[8:]; kind == "IDAT" || n+4 > int64(len(data)) {
+				break
+			}
+			if kind == "pHYs" && n == 9 && data[8] == 1 {
+				across, down = float64(binary.BigEndian.Uint32(data))*inch, float64(binary.BigEndian.Uint32(data[4:]))*inch
+				break
+			}
+			data = data[n+4:]
+		}
+	} else {
+		picture.JPEGSegments(head, func(marker byte, p []byte) {
+			if marker != 0xE0 || len(p) < 12 || !bytes.HasPrefix(p, []byte("JFIF\x00")) || across != 0 {
+				return
+			}
+			unit := map[byte]float64{1: 1, 2: 2.54}[p[7]] // 0 gives a shape of the pixels, no size
+			across, down = float64(binary.BigEndian.Uint16(p[8:]))*unit, float64(binary.BigEndian.Uint16(p[10:]))*unit
+		})
+	}
+	if across <= 0 || down <= 0 {
+		return 96, 96
+	}
+	return across, down
 }
 
 // coord reads a coordinate or length attribute in points.

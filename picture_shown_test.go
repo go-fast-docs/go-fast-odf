@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/gif"
+	"image/jpeg"
 	"image/png"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -297,6 +301,173 @@ func TestPictureAsStored(t *testing.T) {
 		if msgs := asStored(extract(t, file, nil)); len(msgs) != 0 {
 			t.Errorf("%s: without data %q", c.name, msgs)
 		}
+	}
+}
+
+// croppedGrid is the picture the crops are tried on.
+var croppedGrid = grid{"abcd", "efgh"}
+
+// crops are the ways a file can crop it: what is cut off each side, with
+// the position it is then shown in, and what the ID then has after it. An
+// empty shown is a picture given as it is stored.
+var crops = []struct {
+	cut           gofastcore.ImageCrop // as the file says it
+	flipH         bool
+	quarters      int
+	suffix, shown string
+	says          *gofastcore.ImageCrop
+}{
+	{gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5}, false, 0, "-crop1-0-3-1", "bcd", &gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5, Width: 4, Height: 2}},
+	// The side cut is that of the picture as it is stored.
+	{gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5}, true, 0, "-crop1-0-3-1-m", "dcb", &gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5, Width: 4, Height: 2}},
+	{gofastcore.ImageCrop{Right: 0.5}, false, 1, "-crop0-0-2-2-r90", "ea/fb", &gofastcore.ImageCrop{Right: 0.5, Width: 4, Height: 2}},
+	// A border is not added, and not said.
+	{gofastcore.ImageCrop{Left: -0.5, Right: 0.25}, false, 0, "-crop0-0-3-2", "abc/efg", &gofastcore.ImageCrop{Right: 0.25, Width: 4, Height: 2}},
+	{gofastcore.ImageCrop{Left: -0.5, Top: -0.5}, false, 0, "", "", nil},
+	// Less than half a pixel.
+	{gofastcore.ImageCrop{Left: 0.1}, false, 0, "", "", nil},
+	// Nothing is left.
+	{gofastcore.ImageCrop{Left: 0.5, Right: 0.5}, false, 0, "", "", &gofastcore.ImageCrop{Left: 0.5, Right: 0.5, Width: 4, Height: 2}},
+}
+
+// checkCrops checks the images of a document that shows croppedGrid in
+// each way of crops, stored with the given ID and bytes.
+func checkCrops(t *testing.T, name, id string, stored []byte, extract func(gofastcore.ImageMode) *gofastcore.Document) {
+	t.Helper()
+	doc := extract(gofastcore.ImagesData)
+	with, without := images(doc), images(extract(gofastcore.ImagesMeta))
+	if len(with) != len(crops) || len(without) != len(crops) {
+		t.Fatalf("%s: %d and %d images, want %d", name, len(with), len(without), len(crops))
+	}
+	given := false
+	for i, c := range crops {
+		img, want := with[i], c.shown
+		if want == "" {
+			want = strings.Join(croppedGrid, "/")
+		}
+		if img.ID != id+c.suffix || img.Width != strings.Index(want+"/", "/") || img.Height != strings.Count(want, "/")+1 || !reflect.DeepEqual(img.Crop, c.says) {
+			t.Errorf("%s %+v: %s %dx%d, crop %+v", name, c, img.ID, img.Width, img.Height, img.Crop)
+		}
+		if m := without[i]; m.ID != img.ID || m.Width != img.Width || m.Height != img.Height || m.Data != nil || !reflect.DeepEqual(m.Crop, c.says) {
+			t.Errorf("%s %+v: without data %+v", name, c, m)
+		}
+		switch {
+		case c.suffix != "":
+			if img.Data == nil || readGrid(t, img.Data) != want {
+				t.Errorf("%s %+v: %q, want %s", name, c, img.Data, want)
+			}
+		case given != (img.Data == nil) || !given && !bytes.Equal(img.Data, stored):
+			t.Errorf("%s %+v: the stored picture is not given once, as it is", name, c)
+		default:
+			given = true
+		}
+	}
+	if w := asStored(doc); len(w) != 1 || w[0] != "the data of 1 image is not as the document shows it: the document crops it and leaves nothing of it" {
+		t.Errorf("%s: %q", name, w)
+	}
+}
+
+// clipped is a graphic style that cuts off the picture what c says, of
+// croppedGrid at 96 pixels to an inch, 3pt by 1.5pt, and mirrors it.
+func clipped(name string, c gofastcore.ImageCrop, flipH bool) string {
+	mirror := ""
+	if flipH {
+		mirror = ` style:mirror="horizontal"`
+	}
+	return fmt.Sprintf(`<style:style style:name="%s" style:family="graphic"><style:graphic-properties fo:clip="rect(%.4fpt, %.4fpt, %.4fpt, %.4fpt)"%s/></style:style>`,
+		name, c.Top*1.5, c.Right*3, c.Bottom*1.5, c.Left*3, mirror)
+}
+
+// TestPictureCropped: the data of a picture that a document crops is the
+// part it shows, the image says what is cut off and how large the picture
+// is whole, and each part is an image with an ID of its own.
+func TestPictureCropped(t *testing.T) {
+	stored := croppedGrid.png(t)
+	pic := member{name: "Pictures/a.png", data: string(stored)}
+	var styles, text, page strings.Builder
+	for i, c := range crops {
+		name := fmt.Sprintf("Crop%d", i)
+		styles.WriteString(clipped(name, c.cut, c.flipH))
+		f := turnedFrame(`draw:style-name="`+name+`"`, "Pictures/a.png", float64(90*c.quarters))
+		text.WriteString(`<text:p>` + f + `</text:p>`)
+		page.WriteString(`<draw:page>` + f + `</draw:page>`)
+	}
+	for name, file := range map[string][]byte{
+		"odt": textDoc(t, styles.String(), text.String(), pic),
+		"odp": bodyDoc(t, slideMIME, styles.String(), `<office:presentation>`+page.String()+`</office:presentation>`, pic),
+		"ods": bodyDoc(t, "application/vnd.oasis.opendocument.spreadsheet", styles.String(), `<office:spreadsheet><table:table><table:shapes>`+strings.NewReplacer("<draw:page>", "", "</draw:page>", "").Replace(page.String())+
+			`</table:shapes><table:table-row><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet>`, pic),
+	} {
+		checkCrops(t, name, "Pictures/a.png", stored, func(m gofastcore.ImageMode) *gofastcore.Document {
+			return extract(t, file, &gofastcore.Options{Images: m})
+		})
+	}
+}
+
+// TestPictureClip: fo:clip is measured on the picture at the size its
+// file says it has, at 96 pixels to an inch where it says none, and is
+// taken from the nearest style that has one.
+func TestPictureClip(t *testing.T) {
+	stored := croppedGrid.png(t)
+	// The picture with the resolution said: n pixels to a metre.
+	phys := func(n uint32, unit byte) []byte {
+		chunk := binary.BigEndian.AppendUint32([]byte("pHYs"), n)
+		chunk = append(binary.BigEndian.AppendUint32(chunk, n), unit)
+		out := append([]byte(nil), stored[:33]...) // the signature and IHDR
+		out = binary.BigEndian.AppendUint32(out, 9)
+		out = append(out, chunk...)
+		out = binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(chunk))
+		return append(out, stored[33:]...)
+	}
+	// A JPEG of 8 by 8 pixels, with its JFIF segment.
+	jfif := func(unit byte, n uint16) []byte {
+		var b bytes.Buffer
+		if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+			t.Fatal(err)
+		}
+		seg := binary.BigEndian.AppendUint16([]byte("\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01"+string(rune(unit))), n)
+		return append(append(binary.BigEndian.AppendUint16(seg, n), 0, 0), b.Bytes()[2:]...)
+	}
+	clip := func(v string) string {
+		return `<style:style style:name="X" style:family="graphic"><style:graphic-properties fo:clip="` + v + `"/></style:style>`
+	}
+	child := func(parent, props string) string {
+		return strings.Replace(parent, `"X"`, `"Y"`, 1) + `<style:style style:name="X" style:family="graphic" style:parent-style-name="Y"><style:graphic-properties` + props + `/></style:style>`
+	}
+	for _, c := range []struct {
+		name, styles, suffix string
+		data                 []byte
+	}{
+		{"no resolution said", clip("rect(0cm, 0cm, 0cm, 0.75pt)"), "-crop1-0-3-2", stored},
+		{"no commas", clip("rect(0cm 0cm 0cm 0.75pt)"), "-crop1-0-3-2", stored},
+		{"auto", clip("rect(auto, auto, auto, 0.75pt)"), "-crop1-0-3-2", stored},
+		{"auto alone", clip("auto"), "", stored},
+		{"three sides", clip("rect(1pt, 1pt, 1pt)"), "", stored},
+		{"48 pixels to an inch", clip("rect(0in, 0in, 0in, 1.5pt)"), "-crop1-0-3-2", phys(1890, 1)},
+		{"a ratio of the pixels only", clip("rect(0in, 0in, 0in, 0.75pt)"), "-crop1-0-3-2", phys(1890, 0)},
+		{"JFIF, 72 to an inch", clip("rect(0pt, 2pt, 0pt, 0pt)"), "-crop0-0-6-8", jfif(1, 72)},
+		{"JFIF, 28 to a centimetre", clip("rect(0pt, 2pt, 0pt, 0pt)"), "-crop0-0-6-8", jfif(2, 28)},
+		{"JFIF, no unit", clip("rect(0pt, 1.5pt, 0pt, 0pt)"), "-crop0-0-6-8", jfif(0, 1)},
+		{"of the parent", child(clip("rect(0cm, 0cm, 0cm, 0.75pt)"), ` draw:stroke="none"`), "-crop1-0-3-2", stored},
+		{"not of the parent", child(clip("rect(0cm, 0cm, 0cm, 0.75pt)"), ` fo:clip="rect(0cm, 0cm, 0cm, 0cm)"`), "", stored},
+	} {
+		file := textDoc(t, c.styles, `<text:p>`+turnedFrame(`draw:style-name="X"`, "Pictures/a", 0)+`</text:p>`, member{name: "Pictures/a", data: string(c.data)})
+		for _, mode := range []gofastcore.ImageMode{gofastcore.ImagesMeta, gofastcore.ImagesData} {
+			got := images(extract(t, file, &gofastcore.Options{Images: mode}))
+			if len(got) != 1 || got[0].ID != "Pictures/a"+c.suffix || (got[0].Crop != nil) != (c.suffix != "") {
+				t.Errorf("%s: %+v", c.name, got[0])
+			}
+		}
+	}
+	// How much is cut off a picture whose size cannot be read is not known.
+	doc := extract(t, textDoc(t, clip("rect(0cm, 0cm, 0cm, 1cm)"), `<text:p>`+turnedFrame(`draw:style-name="X"`, "Pictures/a.svm", 0)+`</text:p>`,
+		member{name: "Pictures/a.svm", data: "VCLMTF"}), &gofastcore.Options{Images: gofastcore.ImagesData})
+	const want = "the data of 1 image is not as the document shows it: the document crops it, so that its data holds more than the document shows, and its size cannot be read here"
+	if got := images(doc); got[0].ID != "Pictures/a.svm" || got[0].Crop != nil || string(got[0].Data) != "VCLMTF" {
+		t.Errorf("no size: %+v", got[0])
+	}
+	if msgs := asStored(doc); len(msgs) != 1 || msgs[0] != want {
+		t.Errorf("no size: %q", msgs)
 	}
 }
 
