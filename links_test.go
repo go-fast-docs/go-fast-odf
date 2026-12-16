@@ -59,13 +59,14 @@ func TestImageHref(t *testing.T) {
 		}
 	}
 
-	// Markdown writes the link around the picture.
+	// Markdown writes the link around the picture's words: the picture is in
+	// no file that it could show.
 	doc := extract(t, textDoc(t, "", `<text:p><draw:a xlink:href="https://example.org/">`+pic("Logo")+`</draw:a></text:p>`, png), spans)
 	var md bytes.Buffer
 	if err := doc.WriteMarkdown(&md, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(md.String(), "[![Logo](Pictures/a.png)](<https://example.org/>)") {
+	if !strings.Contains(md.String(), "<!-- image -->\n[Logo](<https://example.org/>)") {
 		t.Errorf("markdown %q", md.String())
 	}
 }
