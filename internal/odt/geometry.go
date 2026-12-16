@@ -8,6 +8,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/order"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
 	"github.com/go-fast-docs/go-fast-odf/internal/style"
@@ -42,6 +43,33 @@ func (r *reader) shapeBox() (gofastcore.Rect, bool) {
 		return rect(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)), true
 	}
 	return gofastcore.Rect{}, false
+}
+
+// pictureTurn returns the position nearest to how the frame whose Start
+// is current shows its picture: mirrored by its graphic style
+// (style:mirror) and then turned by draw:transform. A group's transform
+// and a mirror for odd or even pages alone are not looked at.
+func (r *reader) pictureTurn() picture.Turn {
+	if r.opts.Images == gofastcore.ImagesNone {
+		return 0
+	}
+	var across, down bool
+	if name := r.attr(ns.Draw, "style-name"); name != "" {
+		across, down = r.set.Mirror(r.sc, "graphic", name)
+	} else if name := r.attr(ns.Presentation, "style-name"); name != "" {
+		across, down = r.set.Mirror(r.sc, "presentation", name)
+	}
+	m := identity
+	if t, ok := r.s.Attr(ns.Draw, "transform"); ok {
+		m, _ = parseTransform(string(t))
+	}
+	if across {
+		m.a, m.b = -m.a, -m.b
+	}
+	if down {
+		m.c, m.d = -m.c, -m.d
+	}
+	return picture.Of(m.a, m.b, m.c, m.d)
 }
 
 // coord reads a coordinate or length attribute in points.

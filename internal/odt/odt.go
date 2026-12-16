@@ -28,6 +28,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/order"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/meta"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
@@ -59,6 +60,9 @@ type Result struct {
 	// "presentation", "drawing", or another this package does not read (Parts is
 	// then empty), or "" if the stream has no body.
 	Kind string
+	// Marks says which of the pictures are shown in another position than
+	// they are stored in, for the caller to give them their data.
+	Marks *picture.Marks
 	// Failed: content.xml could not be read as far as its body (it is
 	// damaged, cut short or not XML), so what kind of document it holds
 	// is not known.
@@ -182,10 +186,11 @@ type reader struct {
 	usedDel   map[string]bool
 	userVars  []gofastcore.Block
 
-	lists    listState
-	outline  counters
-	images   map[string]imageInfo
-	dataSent map[string]bool
+	lists   listState
+	outline counters
+	images  map[string]imageInfo
+	data    map[string][]byte // the bytes of the pictures read, by ID
+	marks   *picture.Marks    // the pictures shown turned or mirrored
 	// The members of pictures whose bytes could not be read: each once,
 	// the first maxUnreadPictures named.
 	unreadSeen map[string]bool
@@ -266,13 +271,14 @@ func Read(ctx context.Context, pkg *odpkg.Package, set *style.Set, opts *gofastc
 		deletions: map[string]*deletion{},
 		usedDel:   map[string]bool{},
 		images:    map[string]imageInfo{},
-		dataSent:  map[string]bool{},
+		data:      map[string][]byte{},
+		marks:     &picture.Marks{},
 
 		seenObjects: map[string]bool{},
 		controls:    map[string]*control{},
 	}
 	r.lists.init()
-	res := &Result{}
+	res := &Result{Marks: r.marks}
 
 	// The scanner's window goes back for the next document once all is
 	// read (deferred first, so run last).

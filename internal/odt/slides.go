@@ -725,10 +725,9 @@ func (r *reader) addMasters(parts []gofastcore.Part, uses []slideUse, noSlide *g
 		for _, b := range own {
 			// A picture gets an Image of its own on each slide, so that
 			// its bytes can be left with the first block that shows it
-			// and taken from the others.
+			// and taken from the others (picture.Delivery).
 			if b.Image != nil {
-				img := *b.Image
-				b.Image = &img
+				b.Image = r.marks.Copy(b.Image)
 			}
 			out = append(out, b)
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/meta"
 	"github.com/go-fast-docs/go-fast-odf/internal/odpkg"
@@ -470,6 +471,14 @@ func (e *Extractor) extract(ctx context.Context, r *input, size int64, opts *gof
 	if limit := o.Limits.MaxParts; limit > 0 && len(doc.Parts) > limit {
 		warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("%d parts were asked for; the first %d are given", len(doc.Parts), limit))
 		doc.Parts = doc.Parts[:limit]
+	}
+	if o.Images != gofastcore.ImagesNone {
+		// The first block that shows a picture has its data, as it is
+		// shown there.
+		var pictures picture.Delivery
+		for i := range doc.Parts {
+			pictures.Part(ctx, &doc.Parts[i], res.Marks)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
