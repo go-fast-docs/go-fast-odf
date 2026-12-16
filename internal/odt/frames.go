@@ -21,6 +21,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/order"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
 	"github.com/go-fast-docs/go-fast-odf/internal/odpkg"
@@ -29,7 +30,7 @@ import (
 
 type imageInfo struct {
 	mime          string
-	format        string // as image.DecodeConfig calls it, "" if it cannot read it
+	format        string // picture.Format, "" if its header cannot be read
 	width, height int
 }
 
@@ -747,6 +748,7 @@ func (r *reader) imageAt(c ctxt, alt string, as shown, dst *[]gofastcore.Block) 
 		cfg, format, err := image.DecodeConfig(bytes.NewReader(inline))
 		if err == nil {
 			b.Image.MIME, b.Image.Width, b.Image.Height = "image/"+format, cfg.Width, cfg.Height
+			format = picture.Format(format, cfg)
 		}
 		if r.opts.Images == gofastcore.ImagesData {
 			if _, ok := r.data[id]; !ok {
@@ -837,7 +839,7 @@ func (r *reader) imageInfo(name string) imageInfo {
 	}
 	if rc, err := r.pkg.Open(name); err == nil {
 		if cfg, format, err := image.DecodeConfig(io.LimitReader(rc, maxHeader)); err == nil && cfg.Width > 0 && cfg.Height > 0 {
-			info.width, info.height, info.format = cfg.Width, cfg.Height, format
+			info.width, info.height, info.format = cfg.Width, cfg.Height, picture.Format(format, cfg)
 		}
 		rc.Close()
 	}

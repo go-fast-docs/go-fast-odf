@@ -3,8 +3,10 @@ package gofastodf
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -13,6 +15,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -275,8 +278,8 @@ func TestPictureAsStored(t *testing.T) {
 	}{
 		{"a.gif", g.Bytes(), 0, "Pictures/a.gif", 5, 3, "its format is not decoded here: image/gif", false},
 		{"a.svg", []byte("<svg/>"), 0, "Pictures/a.svg", 0, 0, "its format is not decoded here: image/svg+xml", false},
-		{"a.png", stored[:50], 0, "Pictures/a.png-r90", 3, 2, "it is not decoded: png: invalid format", false},
-		{"a.png", pngOf(t, 400, 300), 100000, "Pictures/a.png-r90", 400, 300, "it is not decoded: decoding it would take more than the limits allow", true},
+		{"a.png", stored[:50], 0, "Pictures/a.png", 3, 2, "it is not decoded: png: invalid format", false},
+		{"a.png", pngOf(t, 400, 300), 100000, "Pictures/a.png", 400, 300, "it is not decoded: decoding it would take more than the limits allow", true},
 	} {
 		f := `<text:p>` + turnedFrame("", "Pictures/"+c.name, 90) + `</text:p>`
 		file := textDoc(t, "", f+f, member{name: "Pictures/" + c.name, data: string(c.data)})
@@ -469,6 +472,80 @@ func TestPictureClip(t *testing.T) {
 	if msgs := asStored(doc); len(msgs) != 1 || msgs[0] != want {
 		t.Errorf("no size: %q", msgs)
 	}
+}
+
+// TestPictureNames: a picture whose name is that of another and what a
+// turn adds to it is an image of its own, and has its data.
+func TestPictureNames(t *testing.T) {
+	stored, other := string(storedGrid.png(t)), string(croppedGrid.png(t))
+	file := textDoc(t, "", `<text:p>`+turnedFrame("", "Pictures/a.png", 180)+turnedFrame("", "Pictures/a.png-r180", 0)+`</text:p>`,
+		member{name: "Pictures/a.png", data: stored}, member{name: "Pictures/a.png-r180", data: other})
+	for _, mode := range []gofastcore.ImageMode{gofastcore.ImagesMeta, gofastcore.ImagesData} {
+		got := images(extract(t, file, &gofastcore.Options{Images: mode}))
+		if len(got) != 2 || got[0].ID != "Pictures/a.png-r180" || got[1].ID != "Pictures/a.png-r180-r0" || mode == gofastcore.ImagesData && (got[0].Data == nil || string(got[1].Data) != other) {
+			t.Errorf("%+v", got)
+		}
+	}
+}
+
+// checkInks checks the images that extract gives of a document that shows
+// testdata/cmyk.jpg, a JPEG of four inks: they have the IDs of want, the
+// first has an RGB JPEG as its data, and without data they are the same.
+func checkInks(t testing.TB, name string, extract func(gofastcore.ImageMode) *gofastcore.Document, want ...string) {
+	t.Helper()
+	with, without := extract(gofastcore.ImagesData), images(extract(gofastcore.ImagesMeta))
+	got := images(with)
+	if len(got) != len(want) || len(without) != len(want) {
+		t.Fatalf("%s: %d and %d images, want %d", name, len(got), len(without), len(want))
+	}
+	for i, img := range got {
+		if m := without[i]; img.ID != want[i] || m.ID != want[i] || m.Width != img.Width || m.Height != img.Height || m.Data != nil {
+			t.Errorf("%s: image %d is %s %dx%d, without data %s %dx%d; want %s", name, i+1, img.ID, img.Width, img.Height, m.ID, m.Width, m.Height, want[i])
+		}
+		if i > 0 && want[i] == want[0] {
+			if img.Data != nil {
+				t.Errorf("%s: image %d has its data again", name, i+1)
+			}
+			continue
+		}
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(img.Data))
+		if err != nil || format != "jpeg" || cfg.ColorModel != color.YCbCrModel || cfg.Width != img.Width || cfg.Height != img.Height {
+			t.Errorf("%s: image %d is a %s of %dx%d, %v", name, i+1, format, cfg.Width, cfg.Height, err)
+		}
+	}
+	for _, p := range with.Parts {
+		if p.Has(gofastcore.WarnImageAsStored) {
+			t.Errorf("%s: %v", name, p.Warnings)
+		}
+	}
+}
+
+// inks returns testdata/cmyk.jpg, which go-fast-core's
+// picture/testdata/make.py makes: 23 wide and 17 high.
+func inks(t testing.TB) []byte {
+	t.Helper()
+	data, err := os.ReadFile("testdata/cmyk.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// TestPictureInks: a JPEG of four inks is given as an RGB JPEG, also where
+// the document neither crops nor turns it, with the ID it has as it is
+// stored.
+func TestPictureInks(t *testing.T) {
+	data := inks(t)
+	file := textDoc(t, "", `<text:p>`+turnedFrame("", "Pictures/a.jpg", 0)+turnedFrame("", "Pictures/a.jpg", 0)+turnedFrame("", "Pictures/a.jpg", 180)+`</text:p>`, member{name: "Pictures/a.jpg", data: string(data)})
+	checkInks(t, "a member", func(m gofastcore.ImageMode) *gofastcore.Document {
+		return extract(t, file, &gofastcore.Options{Images: m})
+	}, "Pictures/a.jpg", "Pictures/a.jpg", "Pictures/a.jpg-r180")
+	flat := []byte(strings.Replace(strings.Replace(content("", `<text:p><draw:frame svg:width="3cm" svg:height="2cm"><draw:image><office:binary-data>`+base64.StdEncoding.EncodeToString(data)+`</office:binary-data></draw:image></draw:frame></text:p>`),
+		"document-content", `document office:mimetype="`+textMIME+`"`, 1), "</office:document-content>", "</office:document>", 1))
+	sum := sha256.Sum256(data)
+	checkInks(t, "in a flat file", func(m gofastcore.ImageMode) *gofastcore.Document {
+		return extract(t, flat, &gofastcore.Options{Images: m})
+	}, "inline-"+hex.EncodeToString(sum[:8]))
 }
 
 // TestPictureAsShownCancelled: the end of the context while a picture is
