@@ -36,9 +36,9 @@ The format is decided from the file (a package's `mimetype` member or manifest r
 
 ```
 gofastodf [flags] file-or-directory...
-  -format json|markdown|text   -parts 2-5   -images meta|data|none   -password P
+  -format json|markdown|text   -parts 2-5   -images meta|data|files|none  -images-dir DIR   -password P
   -spans  -cells  -unused-masters  -furniture  -stored[=kinds]  -part-markers  -loc-markers  -children[=separate]
-  -exclude-display[=reasons]
+  -exclude-display[=reasons]  -emphasis=false
   -max-cells N  -max-decoded-bytes N  -max-text-bytes N  -timeout D  -o file  -quiet  -version
 ```
 
@@ -59,7 +59,10 @@ The render flags are the series' shared ones (go-fast-core's README, "Commands")
 | `-part-markers` | put a line before each part saying which part it is |
 | `-loc-markers` | put a line before each block saying where it is in the source (its part, then cell range, box, byte offset and length, anchor, as the JSON's `loc` gives them), so that a chunk keeps its citation |
 | `-children` (default true) | include embedded documents, each after a line naming it (`[child 1: Object 1]`); `-children=false` leaves them out; `-children=separate` writes each, at any depth and in every format (JSON too), as a document of its own after its parent, its `source.origin` saying where it stands (with one input, the JSON is then one line per document) |
+| `-emphasis` (default true) | in Markdown, write bold, italic, struck out, code, superscript and subscript text as such and escape the characters of the text that would be read as markup within a line; `-emphasis=false` leaves both out and keeps the links |
 | `-exclude-display[=reasons]` | leave out what the file declares not displayed: all of it (`-exclude-display`, `=true`, `=all`), or only those reasons (`=hidden`, `=no_ink`, `=hidden,no_ink`; comma or `+`); `=false` or `=` is off; any other value, `unknown` included, is an error |
+
+`-spans` reports bold, italic and the like, and links, as spans; it is on for Markdown, which writes them, unless `-spans=false` is given. `-images files` saves the pictures to files, which Markdown and JSON (`src`) link to: in the folder `-images-dir` names, which stands for `-images files`, or beside the output, `report.images` for `-o report.md`. A picture has one file, named after its bytes, and nothing in the folder is ever replaced (go-fast-core's README, Images). A picture with no file and no address of the web is the comment `<!-- image -->` in Markdown, with its alternative text on the next line.
 
 ## How a text document maps
 

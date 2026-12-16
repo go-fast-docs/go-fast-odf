@@ -60,8 +60,8 @@ type Result struct {
 	// "presentation", "drawing", or another this package does not read (Parts is
 	// then empty), or "" if the stream has no body.
 	Kind string
-	// Marks says which of the pictures are shown in another position than
-	// they are stored in, for the caller to give them their data.
+	// Marks says which of the pictures are cropped, turned or mirrored, or
+	// are JPEGs of printing inks, for the caller to give them their data.
 	Marks *picture.Marks
 	// Failed: content.xml could not be read as far as its body (it is
 	// damaged, cut short or not XML), so what kind of document it holds
@@ -191,7 +191,7 @@ type reader struct {
 	images  map[string]imageInfo
 	data    map[string][]byte     // the bytes of the pictures read, by ID
 	res     map[string][2]float64 // the resolution of those that are cropped, across and down
-	marks   *picture.Marks        // the pictures shown turned or mirrored
+	marks   *picture.Marks        // the pictures that are cropped, turned or mirrored, or JPEGs of printing inks
 	// The members of pictures whose bytes could not be read: each once,
 	// the first maxUnreadPictures named.
 	unreadSeen map[string]bool
