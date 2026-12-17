@@ -21,6 +21,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/order"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
 	"github.com/go-fast-docs/go-fast-odf/internal/odpkg"
@@ -29,6 +30,7 @@ import (
 
 type imageInfo struct {
 	mime          string
+	format        string // picture.Format, "" if its header cannot be read
 	width, height int
 }
 
@@ -138,7 +140,7 @@ func (r *reader) drawing(c ctxt, dst *[]gofastcore.Block) {
 			r.addUnread(unreadNotesPicture, unreadNotesPictures)
 			s.Skip()
 		} else {
-			r.imageAt(c, "", dst)
+			r.imageAt(c, "", shown{}, dst)
 		}
 	default:
 		// A shape: its text is block content; the rest of it is geometry.
@@ -330,6 +332,7 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 	var img *gofastcore.Block
 	imgAt := -1
 	imgSeen := false
+	as := r.pictureShown()
 	frameName := r.attr(ns.Draw, "name") // as the file gives it: a chart's name, cut where it is given
 	replaced := false                    // an object or table of the frame became blocks of its own
 	depth := s.Depth()
@@ -361,7 +364,7 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 			}
 			imgSeen = true
 			var tmp []gofastcore.Block
-			if r.imageAt(c, "", &tmp) {
+			if r.imageAt(c, "", as, &tmp) {
 				b := tmp[0]
 				img = &b
 				imgAt = len(*dst)
@@ -668,9 +671,12 @@ func (r *reader) verbatim(b []byte) string {
 // then the blocks of the text the element holds (text written on the
 // picture: draw:image may hold text:p and text:list), read in the
 // context c of the frame it is in; that text is given whatever
-// Options.Images says. It reports whether the picture's block was given:
+// Options.Images says. The picture is shown as "as" says. Its
+// bytes, if asked for, are read once and go with every block that shows
+// it; which of them keeps them is settled once the document is read
+// (Result.Marks). It reports whether the picture's block was given:
 // with ImagesNone it is not, and frame keeps the alternative text.
-func (r *reader) imageAt(c ctxt, alt string, dst *[]gofastcore.Block) bool {
+func (r *reader) imageAt(c ctxt, alt string, as shown, dst *[]gofastcore.Block) bool {
 	s := &r.s
 	href := r.attr(ns.XLink, "href")
 	var inline []byte
@@ -714,12 +720,14 @@ func (r *reader) imageAt(c ctxt, alt string, dst *[]gofastcore.Block) bool {
 		}
 		info := r.imageInfo(name)
 		b.Image.ID, b.Image.MIME, b.Image.Width, b.Image.Height = name, info.mime, info.width, info.height
-		if r.opts.Images == gofastcore.ImagesData && !r.dataSent[name] {
+		if data, ok := r.data[name]; ok {
+			b.Image.Data = data
+		} else if r.opts.Images == gofastcore.ImagesData {
 			data, err := r.readMember(name)
 			switch {
 			case err == nil:
 				b.Image.Data = data
-				r.dataSent[name] = true
+				r.data[name] = data
 			case errors.Is(err, odpkg.ErrBudget):
 				r.lost(capPictures, 1)
 			case errors.Is(err, odpkg.ErrWork):
@@ -730,19 +738,25 @@ func (r *reader) imageAt(c ctxt, alt string, dst *[]gofastcore.Block) bool {
 				r.unreadPicture(name, err)
 			}
 		}
+		r.place(b.Image, info.format, as, func() (across, down float64) { return r.resolution(name) })
 	case len(inline) > 0:
 		// A picture held in a flat file. It is identified by its content,
 		// so that equal pictures have equal IDs.
 		sum := sha256.Sum256(inline)
 		id := "inline-" + hex.EncodeToString(sum[:8])
 		b.Image.ID = id
-		if cfg, format, err := image.DecodeConfig(bytes.NewReader(inline)); err == nil {
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(inline))
+		if err == nil {
 			b.Image.MIME, b.Image.Width, b.Image.Height = "image/"+format, cfg.Width, cfg.Height
+			format = picture.Format(format, cfg)
 		}
-		if r.opts.Images == gofastcore.ImagesData && !r.dataSent[id] {
-			b.Image.Data = inline
-			r.dataSent[id] = true
+		if r.opts.Images == gofastcore.ImagesData {
+			if _, ok := r.data[id]; !ok {
+				r.data[id] = inline
+			}
+			b.Image.Data = r.data[id]
 		}
+		r.place(b.Image, format, as, func() (across, down float64) { return resolution(inline) })
 	}
 	whole(&b, c.hidden)
 	if !r.emit(dst, b) {
@@ -824,8 +838,8 @@ func (r *reader) imageInfo(name string) imageInfo {
 		info.mime = mimeByExt[strings.ToLower(path.Ext(name))]
 	}
 	if rc, err := r.pkg.Open(name); err == nil {
-		if cfg, _, err := image.DecodeConfig(io.LimitReader(rc, maxHeader)); err == nil && cfg.Width > 0 && cfg.Height > 0 {
-			info.width, info.height = cfg.Width, cfg.Height
+		if cfg, format, err := image.DecodeConfig(io.LimitReader(rc, maxHeader)); err == nil && cfg.Width > 0 && cfg.Height > 0 {
+			info.width, info.height, info.format = cfg.Width, cfg.Height, picture.Format(format, cfg)
 		}
 		rc.Close()
 	}
@@ -833,6 +847,29 @@ func (r *reader) imageInfo(name string) imageInfo {
 		r.images[name] = info
 	}
 	return info
+}
+
+// resolution returns the pixels to an inch, across and down, of the
+// picture in the member name (resolution), read once.
+func (r *reader) resolution(name string) (across, down float64) {
+	if at, ok := r.res[name]; ok {
+		return at[0], at[1]
+	}
+	head := r.data[name]
+	if head == nil {
+		if rc, err := r.pkg.Open(name); err == nil {
+			head, _ = io.ReadAll(io.LimitReader(rc, maxHead))
+			rc.Close()
+		}
+	}
+	across, down = resolution(head)
+	if r.res == nil {
+		r.res = map[string][2]float64{}
+	}
+	if len(r.res) < 1<<16 {
+		r.res[name] = [2]float64{across, down}
+	}
+	return across, down
 }
 
 // UnreadPicture is a member whose bytes Options.ImagesData asked for and
