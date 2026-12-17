@@ -4,5 +4,8 @@
   - These drawings are now read with `ImagesMeta` and `ImagesNone` too, each once, and what they expand to counts against `Limits.MaxDecodedBytes`.
 - **A WMF or EMF picture that paints one bitmap and nothing else is given as that bitmap**, a PNG turned as the document shows it, with `-bitmap` in its `Image.ID`. It was given as the WMF or EMF file.
 - **The `MIME` of these pictures is `image/wmf` or `image/emf`**, the registered names. It was what the manifest states or the extension says, such as `image/x-wmf`, or nothing in a flat file.
+- **A WMF or EMF picture that the document crops says how much is cut off**, in `Image.Crop`, where the file states the size of the drawing (an EMF, a placeable WMF), and one that is a bitmap alone is given cropped. Nothing but a warning said that it is cropped. None of the development files crops one.
 - **The picture of an embedded object names the file it stands for wherever it stands.** In a group, `Attrs["child"]` was on the first picture of the group, which may be another, and the pictures of the second and later objects had none or a wrong number; where an object is shown again, its picture had none. Where `Options.ReadsChild` says that the file is read, the text drawn in its picture is left out.
+  - The command sets `Options.ChildReads` for the OpenDocument files it reads that are not encrypted. With `-children=false` in Markdown and text, which leaves the embedded files out, the text is given. Of the 45 notes of the development files, 1 is left out.
+  - New `TestPreviewText` and `TestReads` of the command.
   - New `TestDrawings`, `TestDrawingNotRead`, `TestObjectPictures`, `TestDrawingLimits`.
