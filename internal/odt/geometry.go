@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/order"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -92,22 +93,32 @@ func (r *reader) pictureShown() shown {
 	return shown{clip, picture.Of(m.a, m.b, m.c, m.d)}
 }
 
-// place makes img, a picture as it is stored, describe it as it is shown
-// (picture.Marks). res returns its resolution (resolution), with which the
-// crop is measured.
-func (r *reader) place(img *gofastcore.Image, format string, as shown, res func() (across, down float64)) {
+// place makes the picture of b, which is as it is stored, describe it as it
+// is shown (picture.Marks). res returns its resolution (resolution), with
+// which the crop is measured. For a drawing of Windows, drawn is what was
+// read of it, and the note with its text is returned.
+func (r *reader) place(b *gofastcore.Block, drawn *metafile.Info, format string, as shown, res func() (across, down float64)) *gofastcore.Block {
+	img := b.Image
 	var cut picture.Cut
 	if c := as.clip; c.Left > 0 || c.Top > 0 || c.Right > 0 || c.Bottom > 0 {
 		if img.Width <= 0 || img.Height <= 0 {
 			// What part of it is cut off is not known.
 			r.marks.Keep(img, "the document crops it, so that its data holds more than the document shows, and its size cannot be read here")
-			return
+			if drawn == nil {
+				return nil
+			}
+			img.MIME = drawn.MIME
+			return r.drawnNote(drawn, &gofastcore.Block{}, img.ID, picture.Cut{}, as.turn)
 		}
 		across, down := res()
 		w, h := float64(img.Width)/across*72, float64(img.Height)/down*72
 		cut = picture.Cut{Left: c.Left / w, Top: c.Top / h, Right: c.Right / w, Bottom: c.Bottom / h}
 	}
+	if drawn != nil {
+		return r.drawnNote(drawn, b, img.ID, cut, as.turn)
+	}
 	r.marks.Place(img, format, cut, as.turn)
+	return nil
 }
 
 // maxHead is how much of a picture's file is looked at for its
