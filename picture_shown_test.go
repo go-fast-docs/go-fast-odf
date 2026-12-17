@@ -463,6 +463,45 @@ func TestPictureClip(t *testing.T) {
 			}
 		}
 	}
+	// Of a drawing, an EMF of 72 by 57.6 points or a WMF of 100 by 50, what is
+	// cut off is measured on the size its header states.
+	wmf := func(box bool) []byte {
+		le := binary.LittleEndian
+		var b []byte
+		if box {
+			for _, n := range []uint16{0xCDD7, 0x9AC6, 0, 10, 20, 210, 120, 144, 0, 0, 0} {
+				b = le.AppendUint16(b, n)
+			}
+		}
+		for _, n := range []uint16{1, 9, 0x300, 12, 0, 0, 3, 0, 0, 3, 0, 0} {
+			b = le.AppendUint16(b, n)
+		}
+		return b
+	}
+	photo, err := png.Decode(bytes.NewReader(stored))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		data []byte
+		clip string
+		id   string
+		crop *gofastcore.ImageCrop
+	}{
+		{"EMF", emf(nil, false, "label"), "rect(5.76pt, 0pt, 0pt, 18pt)", "Pictures/a", &gofastcore.ImageCrop{Left: 0.25, Top: 0.1}},
+		{"EMF of one bitmap", emf(photo, false), "rect(0pt, 0pt, 28.8pt, 24pt)", "Pictures/a-bitmap-crop1-0-3-1", nil},
+		{"placeable WMF", wmf(true), "rect(0pt, 20pt, 10pt, 0pt)", "Pictures/a", &gofastcore.ImageCrop{Right: 0.2, Bottom: 0.2}},
+		{"WMF that states no size", wmf(false), "rect(0pt, 20pt, 10pt, 0pt)", "Pictures/a", nil},
+	} {
+		file := textDoc(t, clip(c.clip), `<text:p>`+turnedFrame(`draw:style-name="X"`, "Pictures/a", 0)+`</text:p>`, member{name: "Pictures/a", data: string(c.data)})
+		for _, mode := range []gofastcore.ImageMode{gofastcore.ImagesMeta, gofastcore.ImagesData} {
+			got := images(extract(t, file, &gofastcore.Options{Images: mode}))
+			if len(got) != 1 || got[0].ID != c.id || c.crop != nil && (got[0].Crop == nil || *got[0].Crop != *c.crop) {
+				t.Errorf("%s: %+v %+v", c.name, got[0], got[0].Crop)
+			}
+		}
+	}
 	// How much is cut off a picture whose size cannot be read is not known.
 	doc := extract(t, textDoc(t, clip("rect(0cm, 0cm, 0cm, 1cm)"), `<text:p>`+turnedFrame(`draw:style-name="X"`, "Pictures/a.svm", 0)+`</text:p>`,
 		member{name: "Pictures/a.svm", data: "VCLMTF"}), &gofastcore.Options{Images: gofastcore.ImagesData})

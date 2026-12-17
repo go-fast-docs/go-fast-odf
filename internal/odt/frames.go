@@ -763,7 +763,7 @@ func (r *reader) imageAt(c ctxt, as shown, drawing bool, dst *[]gofastcore.Block
 		if drawing {
 			l.drawn = r.drawn(name, b.Image.Data)
 		}
-		l.note = r.place(&b, l.drawn, info.format, as, func() (across, down float64) { return r.resolution(name) })
+		l.note = r.place(&b, l.drawn, info.format, as, func() measure { return r.measured(name) })
 	case len(inline) > 0:
 		// A picture held in a flat file.
 		id := inlineID(inline)
@@ -782,7 +782,7 @@ func (r *reader) imageAt(c ctxt, as shown, drawing bool, dst *[]gofastcore.Block
 		if drawing && format == "" {
 			l.drawn = r.drawn(id, inline)
 		}
-		l.note = r.place(&b, l.drawn, format, as, func() (across, down float64) { return resolution(inline) })
+		l.note = r.place(&b, l.drawn, format, as, func() measure { return measured(inline) })
 	}
 	whole(&b, c.hidden)
 	if !r.emit(dst, b) {
@@ -876,11 +876,11 @@ func (r *reader) imageInfo(name string) imageInfo {
 	return info
 }
 
-// resolution returns the pixels to an inch, across and down, of the
-// picture in the member name (resolution), read once.
-func (r *reader) resolution(name string) (across, down float64) {
-	if at, ok := r.res[name]; ok {
-		return at[0], at[1]
+// measured returns what the file of the picture in the member name says of
+// its size (measured), read once.
+func (r *reader) measured(name string) measure {
+	if m, ok := r.res[name]; ok {
+		return m
 	}
 	head := r.data[name]
 	if head == nil {
@@ -889,14 +889,14 @@ func (r *reader) resolution(name string) (across, down float64) {
 			rc.Close()
 		}
 	}
-	across, down = resolution(head)
+	m := measured(head)
 	if r.res == nil {
-		r.res = map[string][2]float64{}
+		r.res = map[string]measure{}
 	}
 	if len(r.res) < 1<<16 {
-		r.res[name] = [2]float64{across, down}
+		r.res[name] = m
 	}
-	return across, down
+	return m
 }
 
 // UnreadPicture is a member whose bytes Options.ImagesData asked for and

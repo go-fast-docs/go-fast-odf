@@ -190,9 +190,9 @@ type reader struct {
 	lists   listState
 	outline counters
 	images  map[string]imageInfo
-	data    map[string][]byte     // the bytes of the pictures read, by ID
-	res     map[string][2]float64 // the resolution of those that are cropped, across and down
-	marks   *picture.Marks        // the pictures that are cropped, turned or mirrored, or JPEGs of printing inks
+	data    map[string][]byte  // the bytes of the pictures read, by ID
+	res     map[string]measure // what the files of those that are cropped say of their size
+	marks   *picture.Marks     // the pictures that are cropped, turned or mirrored, or JPEGs of printing inks
 	// files are the drawings of Windows (WMF, EMF) read, and drawings what
 	// there is to say of those the document shows.
 	files    metafile.Files
