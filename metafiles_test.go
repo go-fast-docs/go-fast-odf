@@ -66,6 +66,18 @@ func emf(m image.Image, cut bool, lines ...string) []byte {
 	return append(b, recs...)
 }
 
+// emfIcon is the EMF file of an icon with a label, as OLE makes it.
+func emfIcon(label string) []byte {
+	b := append(emf(image.NewGray(image.Rect(0, 0, 4, 2)), true), emf(nil, true, label)[100:]...)
+	for range 2 {
+		b = append(b, 70, 0, 0, 0, 32, 0, 0, 0, 18, 0, 0, 0) // EMR_COMMENT
+		for _, c := range "IconOnly\x00\x00" {
+			b = append(b, byte(c), 0)
+		}
+	}
+	return append(b, 14, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0) // EMR_EOF
+}
+
 // drawnLines is what the pictures of a document and the text drawn in them
 // are.
 func drawnLines(doc *gofastcore.Document) string {
@@ -187,46 +199,56 @@ func TestDrawingNotRead(t *testing.T) {
 
 // TestObjectPictures: the picture of an embedded file names it, also in a
 // group with other pictures and where the file is shown again, and the text
-// drawn in it is given only where the file is not read. The picture of a
-// chart, which is read where it stands, is not given, nor is its text.
+// drawn in it is given only where the file is not read. The label of an icon
+// is given always. The picture of a chart, which is read where it stands, is not given, nor is its text.
 func TestObjectPictures(t *testing.T) {
 	object := func(n int, look string) string {
 		return fmt.Sprintf(`<draw:frame><draw:object xlink:href="./Object %d"/><draw:image xlink:href="./ObjectReplacements/%s"/></draw:frame>`, n, look)
 	}
 	inner := content("", `<text:p>label</text:p>`)
 	chart := `<office:document-content` + namespaces + `><office:body><office:chart><chart:chart chart:class="chart:bar"><chart:title><text:p>T</text:p></chart:title></chart:chart></office:chart></office:body></office:document-content>`
-	data := textDoc(t, "", `<text:p>a`+object(3, "c")+`</text:p><text:p>b<draw:g>`+turnedFrame("", "Pictures/a.png", 0)+object(1, "a")+object(2, "b")+`</draw:g></text:p><text:p>c`+object(1, "a")+`</text:p>`,
-		member{name: "Object 1/content.xml", data: inner}, member{name: "Object 2/content.xml", data: inner}, member{name: "Object 3/content.xml", data: chart},
-		member{name: "Pictures/a.png", data: string(storedGrid.png(t))},
-		member{name: "ObjectReplacements/a", data: string(emf(nil, false, "label"))},
-		member{name: "ObjectReplacements/b", data: string(emf(nil, false, "other"))},
-		member{name: "ObjectReplacements/c", data: string(emf(nil, true, "chart"))})
-	const replacement = "1 ObjectReplacements/%s image/emf child %d\n"
-	a, b := fmt.Sprintf(replacement, "a", 1), fmt.Sprintf(replacement, "b", 2)
-	first := "1 Pictures/a.png image/png\n"
-	child := func(ctx context.Context, name, mime string, r io.ReaderAt, size int64, o *gofastcore.Options) (*gofastcore.Document, error) {
-		return Extract(ctx, r, size, o)
-	}
-	reads := func(name, mime string, r io.ReaderAt, size int64) bool { return name == "Object 1" }
-	labels, other := "1 \"label\" of ObjectReplacements/a\n", "1 \"other\" of ObjectReplacements/b\n"
-	for _, c := range []struct {
-		opts gofastcore.Options
-		want string
-	}{
-		{gofastcore.Options{Child: child, ChildReads: reads}, first + a + b + other + a},
-		{gofastcore.Options{Child: child}, first + a + labels + b + other + a},
-		{gofastcore.Options{ChildReads: reads}, first + a + labels + b + other + a},
-		{gofastcore.Options{Child: child, ChildReads: reads, Images: gofastcore.ImagesNone}, other},
-	} {
-		doc := extract(t, data, &c.opts)
-		if got := drawnLines(doc) + "\n"; got != c.want {
-			t.Errorf("%s\nwant:\n%s", got, c.want)
+	for _, icon := range []bool{false, true} {
+		look := emf(nil, false, "label")
+		if icon {
+			look = emfIcon("label")
 		}
-		if len(doc.Children) != 2 || doc.Children[0].Source.Name != "Object 1" || doc.Children[1].Source.Name != "Object 2" {
-			t.Errorf("%d children", len(doc.Children))
+		data := textDoc(t, "", `<text:p>a`+object(3, "c")+`</text:p><text:p>b<draw:g>`+turnedFrame("", "Pictures/a.png", 0)+object(1, "a")+object(2, "b")+`</draw:g></text:p><text:p>c`+object(1, "a")+`</text:p>`,
+			member{name: "Object 1/content.xml", data: inner}, member{name: "Object 2/content.xml", data: inner}, member{name: "Object 3/content.xml", data: chart},
+			member{name: "Pictures/a.png", data: string(storedGrid.png(t))},
+			member{name: "ObjectReplacements/a", data: string(look)},
+			member{name: "ObjectReplacements/b", data: string(emf(nil, false, "other"))},
+			member{name: "ObjectReplacements/c", data: string(emf(nil, true, "chart"))})
+		const replacement = "1 ObjectReplacements/%s image/emf child %d\n"
+		a, b := fmt.Sprintf(replacement, "a", 1), fmt.Sprintf(replacement, "b", 2)
+		first := "1 Pictures/a.png image/png\n"
+		child := func(ctx context.Context, name, mime string, r io.ReaderAt, size int64, o *gofastcore.Options) (*gofastcore.Document, error) {
+			return Extract(ctx, r, size, o)
 		}
-		if w := warningOf(doc, gofastcore.WarnInputUnreadContent); w != nil {
-			t.Error(w)
+		reads := func(name, mime string, r io.ReaderAt, size int64) bool { return name == "Object 1" }
+		labels, other := "1 \"label\" of ObjectReplacements/a\n", "1 \"other\" of ObjectReplacements/b\n"
+		kept := ""
+		if icon {
+			kept = labels
+		}
+		for _, c := range []struct {
+			opts gofastcore.Options
+			want string
+		}{
+			{gofastcore.Options{Child: child, ChildReads: reads}, first + a + kept + b + other + a},
+			{gofastcore.Options{Child: child}, first + a + labels + b + other + a},
+			{gofastcore.Options{ChildReads: reads}, first + a + labels + b + other + a},
+			{gofastcore.Options{Child: child, ChildReads: reads, Images: gofastcore.ImagesNone}, kept + other},
+		} {
+			doc := extract(t, data, &c.opts)
+			if got := drawnLines(doc) + "\n"; got != c.want {
+				t.Errorf("%s\nwant:\n%s", got, c.want)
+			}
+			if len(doc.Children) != 2 || doc.Children[0].Source.Name != "Object 1" || doc.Children[1].Source.Name != "Object 2" {
+				t.Errorf("%d children", len(doc.Children))
+			}
+			if w := warningOf(doc, gofastcore.WarnInputUnreadContent); w != nil {
+				t.Error(w)
+			}
 		}
 	}
 }

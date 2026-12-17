@@ -34,9 +34,9 @@ type embedded struct {
 // tell puts the note with the text that a drawing draws at index at of dst,
 // with the display reasons of the frame it is in, and counts what could not
 // be read of it. The text of an embedded file that is read is in the file,
-// and is not given again from its picture.
+// and is not given again from its picture, but for the label of an icon.
 func (r *reader) tell(c ctxt, l look, of embedded, at int, dst *[]gofastcore.Block) {
-	if of.reads || r.stopped {
+	if of.reads && (l.drawn == nil || !l.drawn.Icon) || r.stopped {
 		return
 	}
 	r.drawings.Add(l.id, l.drawn)
