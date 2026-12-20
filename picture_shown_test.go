@@ -311,9 +311,10 @@ func TestPictureAsStored(t *testing.T) {
 // croppedGrid is the picture the crops are tried on.
 var croppedGrid = grid{"abcd", "efgh"}
 
-// crops are the ways a file can crop it: what is cut off each side, with
-// the position it is then shown in, and what the ID then has after it. An
-// empty shown is a picture given as it is stored.
+// crops are the ways a file can crop it: what is cut off each side, the
+// position it is shown in, and what the ID then has after it for that
+// position. A cropped picture is given whole, so shown is the whole picture
+// in its position, and empty the whole picture as it is stored.
 var crops = []struct {
 	cut           gofastcore.ImageCrop // as the file says it
 	flipH         bool
@@ -321,16 +322,16 @@ var crops = []struct {
 	suffix, shown string
 	says          *gofastcore.ImageCrop
 }{
-	{gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5}, false, 0, "-crop1-0-3-1", "bcd", &gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5, Width: 4, Height: 2}},
+	{gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5}, false, 0, "", "", &gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5, Width: 4, Height: 2}},
 	// The side cut is that of the picture as it is stored.
-	{gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5}, true, 0, "-crop1-0-3-1-m", "dcb", &gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5, Width: 4, Height: 2}},
-	{gofastcore.ImageCrop{Right: 0.5}, false, 1, "-crop0-0-2-2-r90", "ea/fb", &gofastcore.ImageCrop{Right: 0.5, Width: 4, Height: 2}},
+	{gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5}, true, 0, "-m", "dcba/hgfe", &gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5, Width: 4, Height: 2}},
+	{gofastcore.ImageCrop{Right: 0.5}, false, 1, "-r90", "ea/fb/gc/hd", &gofastcore.ImageCrop{Right: 0.5, Width: 4, Height: 2}},
 	// A border is not added, and not said.
-	{gofastcore.ImageCrop{Left: -0.5, Right: 0.25}, false, 0, "-crop0-0-3-2", "abc/efg", &gofastcore.ImageCrop{Right: 0.25, Width: 4, Height: 2}},
+	{gofastcore.ImageCrop{Left: -0.5, Right: 0.25}, false, 0, "", "", &gofastcore.ImageCrop{Right: 0.25, Width: 4, Height: 2}},
 	{gofastcore.ImageCrop{Left: -0.5, Top: -0.5}, false, 0, "", "", nil},
 	// Less than half a pixel.
 	{gofastcore.ImageCrop{Left: 0.1}, false, 0, "", "", nil},
-	// Nothing is left.
+	// A crop that leaves nothing.
 	{gofastcore.ImageCrop{Left: 0.5, Right: 0.5}, false, 0, "", "", &gofastcore.ImageCrop{Left: 0.5, Right: 0.5, Width: 4, Height: 2}},
 }
 
@@ -366,7 +367,7 @@ func checkCrops(t *testing.T, name, id string, stored []byte, extract func(gofas
 			given = true
 		}
 	}
-	if w := asStored(doc); len(w) != 1 || w[0] != "the data of 1 image is not as the document shows it: the document crops it and leaves nothing of it" {
+	if w := asStored(doc); len(w) != 0 {
 		t.Errorf("%s: %q", name, w)
 	}
 }
@@ -383,8 +384,8 @@ func clipped(name string, c gofastcore.ImageCrop, flipH bool) string {
 }
 
 // TestPictureCropped: the data of a picture that a document crops is the
-// part it shows, the image says what is cut off and how large the picture
-// is whole, and each part is an image with an ID of its own.
+// whole picture, the image says what is cut off and how large the picture
+// is whole, and each position is an image with an ID of its own.
 func TestPictureCropped(t *testing.T) {
 	stored := croppedGrid.png(t)
 	pic := member{name: "Pictures/a.png", data: string(stored)}
@@ -439,27 +440,28 @@ func TestPictureClip(t *testing.T) {
 		return strings.Replace(parent, `"X"`, `"Y"`, 1) + `<style:style style:name="X" style:family="graphic" style:parent-style-name="Y"><style:graphic-properties` + props + `/></style:style>`
 	}
 	for _, c := range []struct {
-		name, styles, suffix string
-		data                 []byte
+		name, styles string
+		crop         *gofastcore.ImageCrop
+		data         []byte
 	}{
-		{"no resolution said", clip("rect(0cm, 0cm, 0cm, 0.75pt)"), "-crop1-0-3-2", stored},
-		{"no commas", clip("rect(0cm 0cm 0cm 0.75pt)"), "-crop1-0-3-2", stored},
-		{"auto", clip("rect(auto, auto, auto, 0.75pt)"), "-crop1-0-3-2", stored},
-		{"auto alone", clip("auto"), "", stored},
-		{"three sides", clip("rect(1pt, 1pt, 1pt)"), "", stored},
-		{"48 pixels to an inch", clip("rect(0in, 0in, 0in, 1.5pt)"), "-crop1-0-3-2", phys(1890, 1)},
-		{"a ratio of the pixels only", clip("rect(0in, 0in, 0in, 0.75pt)"), "-crop1-0-3-2", phys(1890, 0)},
-		{"JFIF, 72 to an inch", clip("rect(0pt, 2pt, 0pt, 0pt)"), "-crop0-0-6-8", jfif(1, 72)},
-		{"JFIF, 28 to a centimetre", clip("rect(0pt, 2pt, 0pt, 0pt)"), "-crop0-0-6-8", jfif(2, 28)},
-		{"JFIF, no unit", clip("rect(0pt, 1.5pt, 0pt, 0pt)"), "-crop0-0-6-8", jfif(0, 1)},
-		{"of the parent", child(clip("rect(0cm, 0cm, 0cm, 0.75pt)"), ` draw:stroke="none"`), "-crop1-0-3-2", stored},
-		{"not of the parent", child(clip("rect(0cm, 0cm, 0cm, 0.75pt)"), ` fo:clip="rect(0cm, 0cm, 0cm, 0cm)"`), "", stored},
+		{"no resolution said", clip("rect(0cm, 0cm, 0cm, 0.75pt)"), &gofastcore.ImageCrop{Left: 0.25, Width: 4, Height: 2}, stored},
+		{"no commas", clip("rect(0cm 0cm 0cm 0.75pt)"), &gofastcore.ImageCrop{Left: 0.25, Width: 4, Height: 2}, stored},
+		{"auto", clip("rect(auto, auto, auto, 0.75pt)"), &gofastcore.ImageCrop{Left: 0.25, Width: 4, Height: 2}, stored},
+		{"auto alone", clip("auto"), nil, stored},
+		{"three sides", clip("rect(1pt, 1pt, 1pt)"), nil, stored},
+		{"48 pixels to an inch", clip("rect(0in, 0in, 0in, 1.5pt)"), &gofastcore.ImageCrop{Left: 0.25003, Width: 4, Height: 2}, phys(1890, 1)}, // 1890 to a metre
+		{"a ratio of the pixels only", clip("rect(0in, 0in, 0in, 0.75pt)"), &gofastcore.ImageCrop{Left: 0.25, Width: 4, Height: 2}, phys(1890, 0)},
+		{"JFIF, 72 to an inch", clip("rect(0pt, 2pt, 0pt, 0pt)"), &gofastcore.ImageCrop{Right: 0.25, Width: 8, Height: 8}, jfif(1, 72)},
+		{"JFIF, 28 to a centimetre", clip("rect(0pt, 2pt, 0pt, 0pt)"), &gofastcore.ImageCrop{Right: 0.24694, Width: 8, Height: 8}, jfif(2, 28)},
+		{"JFIF, no unit", clip("rect(0pt, 1.5pt, 0pt, 0pt)"), &gofastcore.ImageCrop{Right: 0.25, Width: 8, Height: 8}, jfif(0, 1)},
+		{"of the parent", child(clip("rect(0cm, 0cm, 0cm, 0.75pt)"), ` draw:stroke="none"`), &gofastcore.ImageCrop{Left: 0.25, Width: 4, Height: 2}, stored},
+		{"not of the parent", child(clip("rect(0cm, 0cm, 0cm, 0.75pt)"), ` fo:clip="rect(0cm, 0cm, 0cm, 0cm)"`), nil, stored},
 	} {
 		file := textDoc(t, c.styles, `<text:p>`+turnedFrame(`draw:style-name="X"`, "Pictures/a", 0)+`</text:p>`, member{name: "Pictures/a", data: string(c.data)})
 		for _, mode := range []gofastcore.ImageMode{gofastcore.ImagesMeta, gofastcore.ImagesData} {
 			got := images(extract(t, file, &gofastcore.Options{Images: mode}))
-			if len(got) != 1 || got[0].ID != "Pictures/a"+c.suffix || (got[0].Crop != nil) != (c.suffix != "") {
-				t.Errorf("%s: %+v", c.name, got[0])
+			if len(got) != 1 || got[0].ID != "Pictures/a" || !reflect.DeepEqual(got[0].Crop, c.crop) {
+				t.Errorf("%s: %+v, crop %+v", c.name, got[0], got[0].Crop)
 			}
 		}
 	}
@@ -490,7 +492,7 @@ func TestPictureClip(t *testing.T) {
 		crop *gofastcore.ImageCrop
 	}{
 		{"EMF", emf(nil, false, "label"), "rect(5.76pt, 0pt, 0pt, 18pt)", "Pictures/a", &gofastcore.ImageCrop{Left: 0.25, Top: 0.1}},
-		{"EMF of one bitmap", emf(photo, false), "rect(0pt, 0pt, 28.8pt, 24pt)", "Pictures/a-bitmap-crop1-0-3-1", nil},
+		{"EMF of one bitmap", emf(photo, false), "rect(0pt, 0pt, 28.8pt, 24pt)", "Pictures/a-bitmap", &gofastcore.ImageCrop{Left: 0.33333, Bottom: 0.5, Width: 4, Height: 2}},
 		{"placeable WMF", wmf(true), "rect(0pt, 20pt, 10pt, 0pt)", "Pictures/a", &gofastcore.ImageCrop{Right: 0.2, Bottom: 0.2}},
 		{"WMF that states no size", wmf(false), "rect(0pt, 20pt, 10pt, 0pt)", "Pictures/a", nil},
 	} {
