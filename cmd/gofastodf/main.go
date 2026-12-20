@@ -73,10 +73,17 @@ var childTypes = map[string]bool{
 	"application/vnd.oasis.opendocument.graphics-flat-xml":     true,
 }
 
+// lookBytes bounds what is decompressed of an embedded file to tell whether it
+// is read (reads), as each file that is shown is looked at, and then read on
+// the limit of the document.
+const lookBytes = 256 << 10
+
 // reads reports whether the command reads an embedded document
 // (Options.ChildReads): one of childTypes that is a flat file, or a package
 // with a content.xml whose manifest names no encryption. Whether the password
-// given opens an encrypted one is not tried: it counts as not read.
+// given opens an encrypted one is not tried: it counts as not read. So does
+// one whose manifest is longer than lookBytes: the text of its picture is then
+// given twice and not lost.
 func reads(_, mime string, r io.ReaderAt, size int64) bool {
 	if !childTypes[mime] || r == nil {
 		return false
@@ -98,9 +105,9 @@ func reads(_, mime string, r io.ReaderAt, size int64) bool {
 			if err != nil {
 				return false
 			}
-			manifest, err := io.ReadAll(io.LimitReader(m, 1<<20))
+			manifest, err := io.ReadAll(io.LimitReader(m, lookBytes+1))
 			m.Close()
-			if err != nil || bytes.Contains(manifest, []byte("encryption-data")) {
+			if err != nil || len(manifest) > lookBytes || bytes.Contains(manifest, []byte("encryption-data")) {
 				return false
 			}
 		}
