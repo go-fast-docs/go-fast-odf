@@ -31,8 +31,10 @@ const maxFormula = 64 << 10
 // object reads draw:object or draw:object-ole, whose Start is current. It
 // reports whether the object became blocks of its own (a formula, a
 // chart), in which case its frame's replacement picture is not given: it
-// is a drawing of the same thing.
+// is a drawing of the same thing. r.holds is then the file it holds, which
+// that picture stands for.
 func (r *reader) object(c ctxt, name string, dst *[]gofastcore.Block) bool {
+	r.holds = embedded{}
 	s := &r.s
 	ole := string(s.Local()) == "object-ole"
 	href := r.attr(ns.XLink, "href")
@@ -48,10 +50,15 @@ func (r *reader) object(c ctxt, name string, dst *[]gofastcore.Block) bool {
 	}
 	s.Skip()
 	member := odpkg.Resolve(href)
-	if member == "" || r.seenObjects[member] {
+	if member == "" {
 		return false
 	}
-	r.seenObjects[member] = true
+	if of, ok := r.seenObjects[member]; ok {
+		r.holds = of
+		return false
+	}
+	r.seenObjects[member] = embedded{}
+	defer func() { r.seenObjects[member] = r.holds }()
 	if ole || r.pkg.Has(member) {
 		// An OLE object is one member, as its program stored it: a
 		// compound file, whose file is taken out of it.
@@ -296,6 +303,7 @@ func (r *reader) child(name, mime string, read func() ([]byte, error)) bool {
 			d.Warn(gofastcore.SeverityWarning, gofastcore.WarnChildFailed, clean.Label("the embedded file could not be read: "+err.Error()))
 		}
 		r.children = append(r.children, d)
+		r.holds = embedded{number: len(r.children)}
 		return false
 	}
 	budget := gofastcore.DecodeBudgetFrom(r.ctx)
@@ -306,6 +314,7 @@ func (r *reader) child(name, mime string, read func() ([]byte, error)) bool {
 	doc := r.opts.ExtractChild(r.ctx, name, mime, gofastcore.OwnedBytes(data), int64(len(data)))
 	r.pkg.Sync(budget)
 	r.children = append(r.children, doc)
+	r.holds = embedded{len(r.children), r.opts.ReadsChild(name, mime, gofastcore.OwnedBytes(data), int64(len(data)))}
 	return false
 }
 

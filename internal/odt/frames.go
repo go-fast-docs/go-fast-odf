@@ -2,10 +2,7 @@ package odt
 
 import (
 	"bytes"
-	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"image"
 	_ "image/gif" // pixel sizes of pictures
@@ -40,7 +37,7 @@ const maxHeader = 1 << 20
 var mimeByExt = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
 	".bmp": "image/bmp", ".tif": "image/tiff", ".tiff": "image/tiff", ".svg": "image/svg+xml",
-	".wmf": "image/x-wmf", ".emf": "image/x-emf", ".svm": "image/x-svm", ".webp": "image/webp",
+	".wmf": "image/wmf", ".emf": "image/emf", ".svm": "image/x-svm", ".webp": "image/webp",
 }
 
 // drawing reads a drawing element whose Start is current: a frame, a
@@ -65,22 +62,12 @@ func (r *reader) drawing(c ctxt, dst *[]gofastcore.Block) {
 		// What it gives that has no place of its own (a picture, a
 		// formula; a text box's paragraphs have theirs) is at its element.
 		r.placeFrom(*dst, start, from)
-		// The documents it embeds stand where it does, in this part; the
-		// picture it shows of the first names it.
+		// The documents it embeds stand where it does, in this part.
 		if len(r.children) > kids {
 			loc := r.loc(from)
 			for _, c := range r.children[kids:] {
 				if c != nil && c.Source.Origin == nil {
 					c.Source.Origin = &gofastcore.ChildPlace{Part: r.partNo, Loc: loc}
-				}
-			}
-			for i := start; i < len(*dst); i++ {
-				if b := &(*dst)[i]; b.Kind == gofastcore.KindImage {
-					if b.Attrs == nil {
-						b.Attrs = map[string]string{}
-					}
-					b.Attrs[gofastcore.AttrChild] = strconv.Itoa(kids + 1)
-					break
 				}
 			}
 		}
@@ -140,7 +127,12 @@ func (r *reader) drawing(c ctxt, dst *[]gofastcore.Block) {
 			r.addUnread(unreadNotesPicture, unreadNotesPictures)
 			s.Skip()
 		} else {
-			r.imageAt(c, "", shown{}, dst)
+			at := len(*dst)
+			l := r.imageAt(c, shown{}, true, dst)
+			if l.given {
+				at++
+			}
+			r.tell(c, l, embedded{}, at, dst)
 		}
 	default:
 		// A shape: its text is block content; the rest of it is geometry.
@@ -325,13 +317,17 @@ func (r *reader) groupInOrder(c ctxt, dst *[]gofastcore.Block) {
 // block, or, where Options.Images asks for no pictures, a note of type
 // attribute in the picture's place, named svg:desc or svg:title, with
 // the display reasons the picture's block would have. The title of a
-// frame that has a description too follows it (titleNote).
+// frame that has a description too follows it (titleNote), and then the
+// text that a drawing of Windows draws (tell). The picture of an embedded
+// file names it (AttrChild).
 func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 	s := &r.s
 	var title, desc string
 	var img *gofastcore.Block
 	imgAt := -1
 	imgSeen := false
+	var pic look
+	var holds embedded // the first file that an object of the frame holds
 	as := r.pictureShown()
 	frameName := r.attr(ns.Draw, "name") // as the file gives it: a chart's name, cut where it is given
 	replaced := false                    // an object or table of the frame became blocks of its own
@@ -364,7 +360,7 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 			}
 			imgSeen = true
 			var tmp []gofastcore.Block
-			if r.imageAt(c, "", as, &tmp) {
+			if pic = r.imageAt(c, as, !replaced, &tmp); pic.given {
 				b := tmp[0]
 				img = &b
 				imgAt = len(*dst)
@@ -376,6 +372,8 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 		case space == ns.Draw && (local == "object" || local == "object-ole"):
 			if r.object(c, frameName, dst) {
 				replaced = true
+			} else if holds.number == 0 {
+				holds = r.holds
 			}
 		case space == ns.Draw && local == "applet":
 			r.applet()
@@ -448,6 +446,7 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 		// attribute note of the frame carries those the file declares
 		// for the frame, and nothing else of the picture.
 		if alt == "" {
+			r.tell(c, pic, holds, imgAt, dst)
 			return
 		}
 		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: alt, Level: ofPicture,
@@ -459,7 +458,8 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 			return
 		}
 		*dst = slices.Insert(*dst, imgAt, note[0])
-		r.titleNote(c, title, desc, imgAt+1, dst)
+		at := r.titleNote(c, title, desc, imgAt+1, dst)
+		r.tell(c, pic, holds, at, dst)
 		return
 	}
 	if alt != "" {
@@ -469,13 +469,20 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 		}
 		img.Text = alt
 	}
+	if holds.number > 0 {
+		if img.Attrs == nil {
+			img.Attrs = map[string]string{}
+		}
+		img.Attrs[gofastcore.AttrChild] = strconv.Itoa(holds.number)
+	}
 	whole(img, c.hidden)
 	// The picture stands where the frame began, before what its text box
 	// or caption held.
 	*dst = append(*dst, gofastcore.Block{})
 	copy((*dst)[imgAt+1:], (*dst)[imgAt:])
 	(*dst)[imgAt] = *img
-	r.titleNote(c, title, desc, imgAt+1, dst)
+	at := r.titleNote(c, title, desc, imgAt+1, dst)
+	r.tell(c, pic, holds, at, dst)
 }
 
 // titleNote gives the title of a picture's frame (svg:title) where the
@@ -494,20 +501,22 @@ func (r *reader) frame(c ctxt, dst *[]gofastcore.Block) {
 // (c.hidden: a frame not displayed, a hidden layer, section or text),
 // which are those the picture's block has. It is the picture's, as the alternative text is, and not
 // text of the part (ofPicture): a part whose pictures have a title and a
-// description is still a part of pictures alone.
-func (r *reader) titleNote(c ctxt, title, desc string, at int, dst *[]gofastcore.Block) {
+// description is still a part of pictures alone. It returns the index
+// after the note, or at where there is none.
+func (r *reader) titleNote(c ctxt, title, desc string, at int, dst *[]gofastcore.Block) int {
 	if title == "" || desc == "" || strings.Join(strings.Fields(title), " ") == strings.Join(strings.Fields(desc), " ") {
-		return
+		return at
 	}
 	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: title, Level: ofPicture,
 		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: "svg:title"}}
 	whole(&b, c.hidden)
 	var note []gofastcore.Block
 	if !r.emit(&note, b) {
-		return
+		return at
 	}
 	r.marked = true
 	*dst = slices.Insert(*dst, at, note[0])
+	return at + 1
 }
 
 // ofPicture marks, while the document is read, the two notes that are a
@@ -519,16 +528,17 @@ func (r *reader) titleNote(c ctxt, title, desc string, at int, dst *[]gofastcore
 // it off before the document is returned.
 const ofPicture = 255
 
-// pictureNote reports whether b is a note marked ofPicture.
+// pictureNote reports whether b is a note that is a picture's own: one
+// marked ofPicture, or the text drawn in a picture.
 func pictureNote(b *gofastcore.Block) bool {
-	return b.Kind == gofastcore.KindNote && b.Level == ofPicture
+	return b.Kind == gofastcore.KindNote && b.Level == ofPicture || pictureText(b)
 }
 
 // unmark takes the mark ofPicture off the blocks, once the parts have
 // been told what they hold.
 func unmark(blocks []gofastcore.Block) {
 	for i := range blocks {
-		if b := &blocks[i]; pictureNote(b) {
+		if b := &blocks[i]; b.Kind == gofastcore.KindNote && b.Level == ofPicture {
 			b.Level = 0
 		}
 	}
@@ -674,9 +684,12 @@ func (r *reader) verbatim(b []byte) string {
 // Options.Images says. The picture is shown as "as" says. Its
 // bytes, if asked for, are read once and go with every block that shows
 // it; which of them keeps them is settled once the document is read
-// (Result.Marks). It reports whether the picture's block was given:
-// with ImagesNone it is not, and frame keeps the alternative text.
-func (r *reader) imageAt(c ctxt, alt string, as shown, dst *[]gofastcore.Block) bool {
+// (Result.Marks). With ImagesNone the picture's block is not given, and
+// frame keeps the alternative text; the picture is then read only where it
+// is a drawing of Windows, for its text. That text is in what imageAt
+// returns, for the caller to give (tell); drawing is false where it is not
+// wanted.
+func (r *reader) imageAt(c ctxt, as shown, drawing bool, dst *[]gofastcore.Block) (l look) {
 	s := &r.s
 	href := r.attr(ns.XLink, "href")
 	var inline []byte
@@ -702,9 +715,22 @@ func (r *reader) imageAt(c ctxt, alt string, as shown, dst *[]gofastcore.Block) 
 	r.pics++ // a picture of the part, given or not
 	if r.opts.Images == gofastcore.ImagesNone {
 		*dst = append(*dst, text...)
-		return false
+		switch {
+		case !drawing || href != "" && odpkg.IsExternal(href):
+		case href != "":
+			if name := odpkg.Resolve(href); name != "" && r.pkg.Has(name) {
+				l.id, l.drawn = name, r.drawn(name, nil)
+			}
+		case len(inline) > 0:
+			l.id = inlineID(inline)
+			l.drawn = r.drawn(l.id, inline)
+		}
+		if l.drawn != nil {
+			l.note = r.drawnNote(l.drawn, &gofastcore.Block{}, l.id, picture.Cut{}, as.turn)
+		}
+		return l
 	}
-	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &gofastcore.Image{Href: c.link}}
+	b := gofastcore.Block{Kind: gofastcore.KindImage, Image: &gofastcore.Image{Href: c.link}}
 	switch {
 	case href != "" && odpkg.IsExternal(href):
 		r.external[RefPicture]++
@@ -718,33 +744,30 @@ func (r *reader) imageAt(c ctxt, alt string, as shown, dst *[]gofastcore.Block) 
 			}
 			break
 		}
+		l.id = name
 		info := r.imageInfo(name)
+		drawing = drawing && info.format == ""
 		b.Image.ID, b.Image.MIME, b.Image.Width, b.Image.Height = name, info.mime, info.width, info.height
 		if data, ok := r.data[name]; ok {
 			b.Image.Data = data
 		} else if r.opts.Images == gofastcore.ImagesData {
 			data, err := r.readMember(name)
-			switch {
-			case err == nil:
+			if err == nil {
 				b.Image.Data = data
 				r.data[name] = data
-			case errors.Is(err, odpkg.ErrBudget):
-				r.lost(capPictures, 1)
-			case errors.Is(err, odpkg.ErrWork):
-				r.lost(capPictureKeys, 1)
-			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-				// The reading stops with the context's error.
-			default:
-				r.unreadPicture(name, err)
+			} else {
+				r.notRead(name, err)
+				drawing = false // said
 			}
 		}
-		r.place(b.Image, info.format, as, func() (across, down float64) { return r.resolution(name) })
+		if drawing {
+			l.drawn = r.drawn(name, b.Image.Data)
+		}
+		l.note = r.place(&b, l.drawn, info.format, as, func() measure { return r.measured(name) })
 	case len(inline) > 0:
-		// A picture held in a flat file. It is identified by its content,
-		// so that equal pictures have equal IDs.
-		sum := sha256.Sum256(inline)
-		id := "inline-" + hex.EncodeToString(sum[:8])
-		b.Image.ID = id
+		// A picture held in a flat file.
+		id := inlineID(inline)
+		l.id, b.Image.ID = id, id
 		cfg, format, err := image.DecodeConfig(bytes.NewReader(inline))
 		if err == nil {
 			b.Image.MIME, b.Image.Width, b.Image.Height = "image/"+format, cfg.Width, cfg.Height
@@ -756,14 +779,18 @@ func (r *reader) imageAt(c ctxt, alt string, as shown, dst *[]gofastcore.Block) 
 			}
 			b.Image.Data = r.data[id]
 		}
-		r.place(b.Image, format, as, func() (across, down float64) { return resolution(inline) })
+		if drawing && format == "" {
+			l.drawn = r.drawn(id, inline)
+		}
+		l.note = r.place(&b, l.drawn, format, as, func() measure { return measured(inline) })
 	}
 	whole(&b, c.hidden)
 	if !r.emit(dst, b) {
-		return false
+		return l
 	}
+	l.given = true
 	*dst = append(*dst, text...)
-	return true
+	return l
 }
 
 // maxInline bounds the encoded size of a picture held in a flat file. A
@@ -849,11 +876,11 @@ func (r *reader) imageInfo(name string) imageInfo {
 	return info
 }
 
-// resolution returns the pixels to an inch, across and down, of the
-// picture in the member name (resolution), read once.
-func (r *reader) resolution(name string) (across, down float64) {
-	if at, ok := r.res[name]; ok {
-		return at[0], at[1]
+// measured returns what the file of the picture in the member name says of
+// its size (measured), read once.
+func (r *reader) measured(name string) measure {
+	if m, ok := r.res[name]; ok {
+		return m
 	}
 	head := r.data[name]
 	if head == nil {
@@ -862,14 +889,14 @@ func (r *reader) resolution(name string) (across, down float64) {
 			rc.Close()
 		}
 	}
-	across, down = resolution(head)
+	m := measured(head)
 	if r.res == nil {
-		r.res = map[string][2]float64{}
+		r.res = map[string]measure{}
 	}
 	if len(r.res) < 1<<16 {
-		r.res[name] = [2]float64{across, down}
+		r.res[name] = m
 	}
-	return across, down
+	return m
 }
 
 // UnreadPicture is a member whose bytes Options.ImagesData asked for and
@@ -999,7 +1026,7 @@ func (r *reader) masterPages(part *gofastcore.Part) (headers, footers []gofastco
 					delete(b.Attrs, gofastcore.AttrStyle) // the kind is the place's, not the style's
 				}
 				key := b.Kind.String() + "\x00" + b.Text + "\x00" + b.Display.String()
-				if b.Image == nil && seen[key] {
+				if b.Image == nil && !pictureText(&b) && seen[key] { // metafile.Texts leaves out the text of a picture given before
 					r.budget.Return(cost(&b))
 					continue
 				}

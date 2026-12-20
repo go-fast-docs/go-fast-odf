@@ -16,7 +16,9 @@
 package main
 
 import (
+	"archive/zip"
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -69,6 +71,48 @@ var childTypes = map[string]bool{
 	"application/vnd.oasis.opendocument.spreadsheet-flat-xml":  true,
 	"application/vnd.oasis.opendocument.presentation-flat-xml": true,
 	"application/vnd.oasis.opendocument.graphics-flat-xml":     true,
+}
+
+// lookBytes bounds what is decompressed of an embedded file to tell whether it
+// is read (reads), as each file that is shown is looked at, and then read on
+// the limit of the document.
+const lookBytes = 256 << 10
+
+// reads reports whether the command reads an embedded document
+// (Options.ChildReads): one of childTypes that is a flat file, or a package
+// with a content.xml whose manifest names no encryption. Whether the password
+// given opens an encrypted one is not tried: it counts as not read. So does
+// one whose manifest is longer than lookBytes: the text of its picture is then
+// given twice and not lost.
+func reads(_, mime string, r io.ReaderAt, size int64) bool {
+	if !childTypes[mime] || r == nil {
+		return false
+	}
+	if strings.HasSuffix(mime, "-flat-xml") {
+		return true
+	}
+	z, err := zip.NewReader(r, size)
+	if err != nil {
+		return false
+	}
+	content := false
+	for _, f := range z.File {
+		switch f.Name {
+		case "content.xml":
+			content = true
+		case "META-INF/manifest.xml":
+			m, err := f.Open()
+			if err != nil {
+				return false
+			}
+			manifest, err := io.ReadAll(io.LimitReader(m, lookBytes+1))
+			m.Close()
+			if err != nil || len(manifest) > lookBytes || bytes.Contains(manifest, []byte("encryption-data")) {
+				return false
+			}
+		}
+	}
+	return content
 }
 
 // run is the command: it reads args and writes documents to stdout and
@@ -154,6 +198,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return extractor.Extract(ctx, r, size, o)
 	}
 	opts.Child = gofastcore.PointToGofast(opts.Child)
+	render := &gofastcore.RenderOptions{}
+	renderFlags.Apply(render)
+	if *format == "json" || render.Children || renderFlags.Separate() {
+		// Where -children=false leaves the embedded documents out, the text
+		// drawn in the pictures that stand for them is given.
+		opts.ChildReads = reads
+	}
 
 	var inputs []string
 	status := 0
@@ -202,8 +253,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	w := bufio.NewWriter(out)
 	defer w.Flush()
-	render := &gofastcore.RenderOptions{}
-	renderFlags.Apply(render)
 
 	// JSON: indented for one input, one line per document for several.
 	var jsonOpts *gofastcore.JSONOptions

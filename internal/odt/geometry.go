@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/order"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -92,27 +93,76 @@ func (r *reader) pictureShown() shown {
 	return shown{clip, picture.Of(m.a, m.b, m.c, m.d)}
 }
 
-// place makes img, a picture as it is stored, describe it as it is shown
-// (picture.Marks). res returns its resolution (resolution), with which the
-// crop is measured.
-func (r *reader) place(img *gofastcore.Image, format string, as shown, res func() (across, down float64)) {
+// place makes the picture of b, which is as it is stored, describe it as it
+// is shown (picture.Marks). res returns what its file says of its size
+// (measured), with which the crop is measured. For a drawing of Windows, drawn is what was
+// read of it, and the note with its text is returned.
+func (r *reader) place(b *gofastcore.Block, drawn *metafile.Info, format string, as shown, res func() measure) *gofastcore.Block {
+	img := b.Image
 	var cut picture.Cut
 	if c := as.clip; c.Left > 0 || c.Top > 0 || c.Right > 0 || c.Bottom > 0 {
-		if img.Width <= 0 || img.Height <= 0 {
+		m := res()
+		w, h := m.width, m.height
+		if img.Width > 0 && img.Height > 0 {
+			w, h = float64(img.Width)/m.across*72, float64(img.Height)/m.down*72
+		}
+		if w <= 0 || h <= 0 {
 			// What part of it is cut off is not known.
 			r.marks.Keep(img, "the document crops it, so that its data holds more than the document shows, and its size cannot be read here")
-			return
+			if drawn == nil {
+				return nil
+			}
+			img.MIME = drawn.MIME
+			return r.drawnNote(drawn, &gofastcore.Block{}, img.ID, picture.Cut{}, as.turn)
 		}
-		across, down := res()
-		w, h := float64(img.Width)/across*72, float64(img.Height)/down*72
 		cut = picture.Cut{Left: c.Left / w, Top: c.Top / h, Right: c.Right / w, Bottom: c.Bottom / h}
 	}
+	if drawn != nil {
+		return r.drawnNote(drawn, b, img.ID, cut, as.turn)
+	}
 	r.marks.Place(img, format, cut, as.turn)
+	return nil
 }
 
 // maxHead is how much of a picture's file is looked at for its
 // resolution.
 const maxHead = 64 << 10
+
+// measure is what the file of a picture says of its size: of one of pixels,
+// how many there are to an inch, across and down; of a drawing of Windows,
+// its width and height in points, 0 where it states none.
+type measure struct{ across, down, width, height float64 }
+
+// measured returns what the file that begins with head says of its size.
+func measured(head []byte) (m measure) {
+	if m.width, m.height = drawingSize(head); m.width == 0 {
+		m.across, m.down = resolution(head)
+	}
+	return m
+}
+
+// drawingSize returns the width and height in points that the drawing of
+// Windows whose file begins with head states: the frame in the header of an
+// EMF, in hundredths of a millimetre ([MS-EMF] 2.2.9), or the box of a
+// placeable WMF and its units to an inch ([MS-WMF] 2.3.2.3). They are 0 for a
+// WMF that is not placeable, which states none, for a frame or a box of
+// nothing, and for another file.
+func drawingSize(head []byte) (width, height float64) {
+	le := binary.LittleEndian
+	side := func(from, to float64, toInch uint16) float64 { return math.Abs(to-from) * 72 / float64(toInch) }
+	switch {
+	case len(head) >= 44 && le.Uint32(head) == 1 && le.Uint32(head[40:]) == 0x464D4520:
+		at := func(i int) float64 { return float64(int32(le.Uint32(head[i:]))) }
+		width, height = side(at(24), at(32), 2540), side(at(28), at(36), 2540)
+	case len(head) >= 22 && le.Uint32(head) == 0x9AC6CDD7 && le.Uint16(head[14:]) > 0:
+		at := func(i int) float64 { return float64(int16(le.Uint16(head[i:]))) }
+		width, height = side(at(6), at(10), le.Uint16(head[14:])), side(at(8), at(12), le.Uint16(head[14:]))
+	}
+	if width == 0 || height == 0 {
+		return 0, 0
+	}
+	return width, height
+}
 
 // resolution returns the pixels to an inch, across and down, of the
 // picture whose file begins with head: what a PNG says in its pHYs or a

@@ -26,6 +26,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/order"
 	"github.com/go-fast-docs/go-fast-core/picture"
@@ -189,9 +190,13 @@ type reader struct {
 	lists   listState
 	outline counters
 	images  map[string]imageInfo
-	data    map[string][]byte     // the bytes of the pictures read, by ID
-	res     map[string][2]float64 // the resolution of those that are cropped, across and down
-	marks   *picture.Marks        // the pictures that are cropped, turned or mirrored, or JPEGs of printing inks
+	data    map[string][]byte  // the bytes of the pictures read, by ID
+	res     map[string]measure // what the files of those that are cropped say of their size
+	marks   *picture.Marks     // the pictures that are cropped, turned or mirrored, or JPEGs of printing inks
+	// files are the drawings of Windows (WMF, EMF) read, and drawings what
+	// there is to say of those the document shows.
+	files    metafile.Files
+	drawings metafile.Remarks
 	// The members of pictures whose bytes could not be read: each once,
 	// the first maxUnreadPictures named.
 	unreadSeen map[string]bool
@@ -253,7 +258,8 @@ type reader struct {
 	spilled [][]gofastcore.Block
 	holding int
 
-	seenObjects  map[string]bool
+	seenObjects  map[string]embedded // the objects read, by member
+	holds        embedded            // the file that the object read last holds (object)
 	children     []*gofastcore.Document
 	controls     map[string]*control
 	controlOrder []string
@@ -275,7 +281,7 @@ func Read(ctx context.Context, pkg *odpkg.Package, set *style.Set, opts *gofastc
 		data:      map[string][]byte{},
 		marks:     &picture.Marks{},
 
-		seenObjects: map[string]bool{},
+		seenObjects: map[string]embedded{},
 		controls:    map[string]*control{},
 	}
 	r.lists.init()
@@ -358,6 +364,25 @@ func Read(ctx context.Context, pkg *odpkg.Package, set *style.Set, opts *gofastc
 		}
 		st.Finish()
 		res.Stored = st
+	}
+	// The text drawn in a picture is given once, at the first place that
+	// shows it, and charged to the text budget here. The parts are read in
+	// their order, by one goroutine, and so are the files embedded in them:
+	// what is left for it is the same in every reading.
+	var texts metafile.Texts
+	for i := range res.Parts {
+		texts.Part(ctx, &res.Parts[i])
+	}
+	if res.Stored != nil {
+		texts.Part(ctx, res.Stored)
+	}
+	for _, u := range r.drawings.Unread() {
+		if u.N > 0 {
+			r.unread = append(r.unread, u)
+		}
+	}
+	if w, ok := r.drawings.Limited(); ok {
+		res.Warnings = append(res.Warnings, w)
 	}
 	if r.marked {
 		for i := range res.Parts {
@@ -643,8 +668,12 @@ func (r *reader) newPart() bool {
 // cost is what emit charged for a block: an image's link counts as a
 // link target over text does. A table's is what its rows, cells and the
 // details of its cells cost (tableCost), which the reader of the table
-// charged as it made them.
+// charged as it made them. The text drawn in a picture is charged at the
+// end, at the places that keep it (Read).
 func cost(b *gofastcore.Block) int64 {
+	if pictureText(b) {
+		return 0
+	}
 	n := int64(gofastcore.BlockCost + len(b.Text) + len(b.Marker))
 	if b.Image != nil {
 		n += int64(len(b.Image.Href))
