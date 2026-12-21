@@ -209,14 +209,28 @@ func (r *reader) coord(space xmlscan.Space, local string) (float64, bool) {
 }
 
 // rect is a box with its corners rounded to a hundredth of a point, as
-// go-fast-ooxml rounds a shape's.
+// go-fast-ooxml rounds a shape's; the empty box where a corner is no
+// number.
 func rect(x0, y0, x1, y1 float64) gofastcore.Rect {
+	for _, v := range [...]float64{x0, y0, x1, y1} {
+		if v != v || math.IsInf(v, 0) {
+			// Lengths that are numbers each and none together, as two near
+			// the largest there is: no box.
+			return gofastcore.Rect{}
+		}
+	}
 	return gofastcore.Rect{X0: round(x0), Y0: round(y0), X1: round(x1), Y1: round(y1)}
 }
 
 func round(v float64) float64 {
 	if v < 0 {
 		return -round(-v)
+	}
+	if !(v < 1<<52) {
+		// So large that it has no hundredths, or no number: as it is. An
+		// int64 cannot hold a hundred times it, and what comes of trying
+		// was a corner on the wrong side of the other.
+		return v
 	}
 	return float64(int64(v*100+0.5)) / 100
 }
