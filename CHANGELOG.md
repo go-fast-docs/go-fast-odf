@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.15.0 (2026-12-22)
+
+- A shape whose coordinate is so large that a hundred times it does not fit a 64-bit integer (a connector from `199999999999999999999999999cm`) had a box with a corner on the wrong side of the other, which the document contract forbids (`bbox has negative size`): the corner was rounded through such an integer. It now stays as written. A box with a corner that is no number, which two lengths near the largest there is can add up to, is left out. Found by the nightly fuzzing of `FuzzDrawing`; the input is kept. New `TestRectOfHugeLengths`.
+- **The command writes HTML**: `-format html`, a page for one document and one page of all for several. It has what the Markdown has,
+  and merged cells, underlining, the numbers of a list and the places that links lead to (go-fast-core's README, HTML).
+  `-fragment` writes an `<article>` in place of a page, and with `-images files` or `data` drawings of Windows (WMF, EMF) are SVG.
+- go-fast-core is v0.14.0. Its room for making pictures as the document shows them is 16 times `MaxDecodedBytes`, from 8.
+
 ## v0.14.0 (2026-12-20)
 
 - **Pins go-fast-core v0.12.1 (from v0.10.0)**: `gofastodf` takes its shared flags for formatting and pictures (README; go-fast-core's README, Inline Markdown, Images and Commands).
