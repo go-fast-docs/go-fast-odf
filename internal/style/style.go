@@ -18,6 +18,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/numfmt"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
 	"github.com/go-fast-docs/go-fast-odf/internal/num"
@@ -98,6 +99,10 @@ var hfAttrs = [NumHF]string{"display-header", "display-footer", "display-date-ti
 
 // Resolved is a style with everything it inherits applied.
 type Resolved struct {
+	// DecimalComma says, of a cell's style, that the language of its text
+	// (CellLanguage) writes numbers with a decimal comma. Lang says that a
+	// style states a language.
+	DecimalComma, Lang bool
 	// DisplayNone: the file declares the text not displayed
 	// (text:display="none").
 	DisplayNone bool
@@ -1356,7 +1361,12 @@ func (set *Set) Para(sc Scope, name string) Resolved {
 // ("table-cell", "table", "drawing-page"): whether it hides its sheet or
 // slide, and the text properties it gives its content.
 func (set *Set) Box(sc Scope, family, name string) Resolved {
-	return set.resolve(sc, family, name, Resolved{Outline: -1})
+	r := set.resolve(sc, family, name, Resolved{Outline: -1})
+	if family == "table-cell" {
+		lang := set.CellLanguage(sc, name)
+		r.Lang, r.DecimalComma = lang != "", numfmt.DecimalComma(lang)
+	}
+	return r
 }
 
 // Mirror returns whether the style of a frame, of the family "graphic" or
@@ -1562,6 +1572,16 @@ func (set *Set) kindOf(sc Scope, name string) Kind {
 // the default paragraph style's; "" where none states one.
 func (set *Set) ParaLanguage(sc Scope, name string) string {
 	for _, st := range set.chain(sc, "paragraph", name) {
+		if st.lang != "" {
+			return st.lang
+		}
+	}
+	return ""
+}
+
+// CellLanguage is ParaLanguage for the text of a cell in a cell style.
+func (set *Set) CellLanguage(sc Scope, name string) string {
+	for _, st := range set.chain(sc, "table-cell", name) {
 		if st.lang != "" {
 			return st.lang
 		}

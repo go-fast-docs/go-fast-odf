@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/numfmt"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
 	"github.com/go-fast-docs/go-fast-odf/internal/style"
@@ -671,6 +672,9 @@ func (r *reader) sheetRow(sh *sheetIn, row *int) {
 			r.inText.Add(valueCleaned)
 			valueCleaned = clean.Counts{}
 		}
+		if text != "" && value != "" && !r.opts.Rounded && (vt == "float" || vt == "percentage" || vt == "currency") {
+			text = r.unrounded(text, value, &cs)
+		}
 		if statedEmpty {
 			text, spans, hid = showsNoValue(vt, value, text, spans, hid)
 		}
@@ -955,6 +959,64 @@ func (a *cellAttrs) value(vt string) (string, bool, clean.Counts) {
 	out, n := clean.StringCounts(v, clean.Prose)
 	out, cut := clean.Bounded(out, maxValue)
 	return out, cut, n
+}
+
+// unrounded returns the text a cell displays for a number with the digits
+// of its value (office:value) that the text rounds away: "841" for 840.582
+// is "840.582". A text that is not the value rounded stays as it is, as
+// numfmt.Unround says. Where the text does not tell the decimal separator,
+// it is that of the language of the cell's style, else of the document's.
+func (r *reader) unrounded(text, value string, cs *style.Resolved) string {
+	if showsAll(text, value) {
+		return text
+	}
+	v, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		return text
+	}
+	comma := cs.DecimalComma
+	if !cs.Lang {
+		comma = numfmt.DecimalComma(r.docLang)
+	}
+	r.digits, _ = numfmt.Unround(r.digits[:0], text, v, comma)
+	if string(r.digits) == text {
+		return text
+	}
+	return string(r.digits)
+}
+
+// showsAll reports whether a text has every digit of a value, in order and
+// with nothing but zeros after them, so that it rounds nothing away:
+// "1,234.50" for 1234.5, "50%" for 0.5. False if it is not that simple.
+func showsAll(text, value string) bool {
+	i := 0
+	for i < len(text) && (text[i] < '1' || text[i] > '9') {
+		i++
+	}
+	begun := false
+	for j := range len(value) {
+		c := value[j]
+		if c == '.' || c == '-' || c == '0' && !begun {
+			continue
+		}
+		if c < '0' || c > '9' {
+			return false // an exponent
+		}
+		begun = true
+		for i < len(text) && (text[i] < '0' || text[i] > '9') {
+			i++
+		}
+		if i == len(text) || text[i] != c {
+			return false
+		}
+		i++
+	}
+	for ; i < len(text); i++ {
+		if text[i] >= '1' && text[i] <= '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // valueType returns office:value-type as a string, the usual ones

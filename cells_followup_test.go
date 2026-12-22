@@ -2,6 +2,7 @@ package gofastodf
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -81,6 +82,63 @@ func TestNoTextTheSameWithCells(t *testing.T) {
 			if strings.Join(tables, "\n") != strings.Join(wantTables, "\n") {
 				t.Errorf("%s, Cells %v: tables of empty cells %q, want %q", c.name, cells, tables, wantTables)
 			}
+		}
+	}
+}
+
+// A number has every digit of its office:value, in the form its text shows;
+// with Options.Rounded it is the text as the file states it, and
+// Options.Cells then gives the value beside it.
+func TestFullPrecision(t *testing.T) {
+	val := func(vt, value, text string) string {
+		return `<table:table-cell office:value-type="` + vt + `" office:value="` + value + `"><text:p>` + text + `</text:p></table:table-cell>`
+	}
+	data := sheetDoc(t, `<table:table table:name="S">`+row(val("float", "12.349999", "12.35"), val("float", "1840.582", "1,841"),
+		val("percentage", "0.29536178", "29.54%"), val("currency", "12.349999", "12.35 €"), val("float", "5", "5.00"), val("float", "7.25", "seven"))+`</table:table>`)
+	for _, c := range []struct {
+		opts gofastcore.Options
+		want []string
+	}{
+		{gofastcore.Options{}, []string{"12.349999", "1,840.582", "29.536178%", "12.349999 €", "5.00", "seven"}},
+		{gofastcore.Options{Rounded: true, Cells: true}, []string{"12.35", "1,841", "29.54%", "12.35 €", "5.00", "seven"}},
+	} {
+		doc, err := Extract(context.Background(), bytes.NewReader(data), int64(len(data)), &c.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tb := doc.Parts[0].Blocks[0].Table
+		if !slices.Equal(tb.Rows[0], c.want) {
+			t.Errorf("rounded %v: %q, want %q", c.opts.Rounded, tb.Rows[0], c.want)
+		}
+		if c.opts.Rounded && (len(tb.Cells) == 0 || tb.Cells[0].Value != "12.349999") {
+			t.Errorf("the stored value: %+v", tb.Cells)
+		}
+	}
+}
+
+// The data of a chart follows the same rule.
+func TestFullPrecisionChart(t *testing.T) {
+	data := textDoc(t, "", `<text:p><draw:frame draw:name="C"><draw:object><chart:chart chart:class="chart:bar"><table:table table:name="local-table"><table:table-row>`+
+		`<table:table-cell office:value-type="string"><text:p>1.5</text:p></table:table-cell>`+
+		`<table:table-cell office:value-type="float" office:value="12.349999"><text:p>12.35</text:p></table:table-cell>`+
+		`<table:table-cell office:value-type="float" office:value="NaN"><text:p>NaN</text:p></table:table-cell>`+
+		`</table:table-row></table:table></chart:chart></draw:object></draw:frame></text:p>`)
+	for rounded, want := range map[bool][]string{false: {"1.5", "12.349999", "NaN"}, true: {"1.5", "12.35", "NaN"}} {
+		doc, err := Extract(context.Background(), bytes.NewReader(data), int64(len(data)), &gofastcore.Options{Rounded: rounded})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Table != nil && b.Attrs[gofastcore.AttrRole] == gofastcore.RoleChart {
+				found = true
+				if !slices.Equal(b.Table.Rows[0], want) {
+					t.Errorf("rounded %v: %q, want %q", rounded, b.Table.Rows[0], want)
+				}
+			}
+		}
+		if !found {
+			t.Error("no chart")
 		}
 	}
 }
