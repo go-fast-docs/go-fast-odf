@@ -121,7 +121,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("gofastodf", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	var (
-		format   = flags.String("format", "json", "what to print: json, markdown or text")
+		format   = flags.String("format", "json", "what to print: json, markdown, html or text")
 		output   = flags.String("o", "", "write to this file instead of standard output")
 		parts    = flags.String("parts", "", "parts to read, by number: 3, or 2-5 (the body of a text document is part 1; sheets and slides count from 1)")
 		cells    = flags.Bool("cells", false, "report what the cells of a spreadsheet hold besides what they show: formulas, types and stored values")
@@ -161,8 +161,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		flags.Usage()
 		return 2
 	}
-	if *format != "json" && *format != "markdown" && *format != "text" {
-		return fail("unknown format %q: json, markdown or text", *format)
+	if *format != "json" && *format != "markdown" && *format != "html" && *format != "text" {
+		return fail("unknown format %q: json, markdown, html or text", *format)
 	}
 	if *timeout < 0 {
 		return fail("-timeout wants 0 (no limit) or more, not %v", *timeout)
@@ -259,6 +259,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(inputs) == 1 {
 		jsonOpts = &gofastcore.JSONOptions{Indent: "  "}
 	}
+	// HTML: a page for one document, one page of all for several.
+	page := gofastcore.NewHTMLStream(w, render, len(inputs) == 1 && !renderFlags.Separate())
 
 	written := 0
 	for _, path := range inputs {
@@ -303,6 +305,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				if err = d.WriteJSON(w, o); err == nil {
 					err = w.WriteByte('\n')
 				}
+			case "html":
+				name := ""
+				if i == 0 {
+					name = path // an embedded document begins with the line that names it
+				}
+				err = page.Write(d, name)
 			case "markdown":
 				if i > 0 {
 					fmt.Fprintln(w)
@@ -339,6 +347,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		written++
+	}
+	if *format == "html" {
+		err := page.Close()
+		if err == nil {
+			err = w.Flush()
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "gofastodf: %v\n", err)
+			return 1
+		}
 	}
 	return status
 }
