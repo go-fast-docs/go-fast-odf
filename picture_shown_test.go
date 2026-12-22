@@ -280,7 +280,7 @@ func TestPictureAsStored(t *testing.T) {
 		{"a.gif", g.Bytes(), 0, "Pictures/a.gif", 5, 3, "its format is not decoded here: image/gif", false},
 		{"a.svg", []byte("<svg/>"), 0, "Pictures/a.svg", 0, 0, "its format is not decoded here: image/svg+xml", false},
 		{"a.png", stored[:50], 0, "Pictures/a.png", 3, 2, "it is not decoded: png: invalid format", false},
-		{"a.png", pngOf(t, 400, 300), 100000, "Pictures/a.png", 400, 300, "it is not decoded: decoding it would take more than the limits allow", true},
+		{"a.png", pngOf(t, 400, 300), 800000 / gofastcore.PictureWork, "Pictures/a.png", 400, 300, "it is not decoded: decoding it would take more than the limits allow", true},
 	} {
 		f := `<text:p>` + turnedFrame("", "Pictures/"+c.name, 90) + `</text:p>`
 		file := textDoc(t, "", f+f, member{name: "Pictures/" + c.name, data: string(c.data)})
