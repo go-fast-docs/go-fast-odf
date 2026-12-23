@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.16.0 (2026-12-23)
+
+- **A spreadsheet's numbers have every digit the file stores.** A cell
+  was written with the text the file states for it, which is rounded: 841
+  for a value of 840.582, with nothing in the output to say so unless
+  `Options.Cells` was set. It is now `840.582`, and `29.536178%` in a cell
+  that shows 29.54%, in the form of the text the file states, decimal
+  comma included. A chart's data follows the same rule. Dates are
+  unchanged. `Options.Rounded`, and `-rounded` in the command, give the
+  numbers as before, as the cells show them.
+- **The name of a sheet is written in Markdown, plain text and HTML**, as a
+  heading of level 2 before the sheet's first block (in plain text a line
+  of its own), by go-fast-core v0.15.0. It was only in the JSON
+  (`Part.Name`) and in the comments of `PartMarkers`.
+
 ## v0.15.0 (2026-12-22)
 
 - A shape whose coordinate is so large that a hundred times it does not fit a 64-bit integer (a connector from `199999999999999999999999999cm`) had a box with a corner on the wrong side of the other, which the document contract forbids (`bbox has negative size`): the corner was rounded through such an integer. It now stays as written. A box with a corner that is no number, which two lengths near the largest there is can add up to, is left out. Found by the nightly fuzzing of `FuzzDrawing`; the input is kept. New `TestRectOfHugeLengths`.
