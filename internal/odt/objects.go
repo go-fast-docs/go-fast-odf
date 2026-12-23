@@ -685,7 +685,17 @@ func (r *reader) chartRow(sub *xmlscan.Scanner) (row []string, lost, cut int64) 
 			continue
 		}
 		n := asked(attrOf(sub, ns.Table, "number-columns-repeated"))
+		var value string // of a number, as the cells of a sheet are read
+		if !r.opts.Rounded {
+			switch attrOf(sub, ns.Office, "value-type") {
+			case "float", "percentage", "currency":
+				value = attrOf(sub, ns.Office, "value")
+			}
+		}
 		v := r.plain(sub.AppendText(nil))
+		if v != "" && value != "" {
+			v = r.unrounded(v, value, &style.Resolved{})
+		}
 		kept := min(n, int64(maxChartCols-len(row)))
 		if len(v) > maxFormula {
 			// Cut where the bound is, between characters: the bound is
