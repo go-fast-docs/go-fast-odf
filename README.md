@@ -12,16 +12,13 @@ fmt.Println(doc.Markdown())
 
 **Status: v0.16.0 (2026-12-23), on go-fast-core v0.15.0 (schema 0.5).** Text documents (`.odt`, with the template `.ott`, master documents `.odm` and `.otm`, and web pages `.oth`), spreadsheets (`.ods`, `.ots`), presentations (`.odp`, `.otp`), drawings (`.odg`, `.otg`), and the flat XML variants (`.fodt`, `.fods`, `.fodp`, `.fodg`) are read. Password-protected packages are decrypted (AES-CBC with PBKDF2; ODF 1.4's AES-GCM with Argon2id; Blowfish CFB of ODF 1.0 and 1.1). Charts, formulas, images and databases as documents in their own right, and the OpenOffice.org 1 formats, give `ErrUnsupported`. What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md). Changes not yet released are in [`changelog.d`](changelog.d), one file for each.
 
-**Speed and memory.** Against the Python and Rust tools in use, on files from Common Crawl, see [`bench/`](bench/README.md). Go's garbage collector can be given more memory for less work with `GOGC` in the environment (or `debug.SetGCPercent` in a program); the library and its command keep Go's default, 100. Each file read from disk as a pipeline does (wall time, peak memory; measured with v0.10.2 on 2026-12-05):
+**Speed and memory.** Against the Python and Rust tools in use, on files from Common Crawl, see [`bench/`](bench/README.md). Go's garbage collector can be given more memory for less work with `GOGC` in the environment (or `debug.SetGCPercent` in a program); the library and its command keep Go's default, 100. The 1,200 files (600 of them ODT, 400 ODS, 200 ODP) of [the comparison of the series](https://github.com/go-fast-docs/go-fast/blob/main/bench/speed-2026-12-25/REPORT.md) (351 MB), each read from disk and written as Markdown by one process (its wall time and peak memory, the median of 5 runs; measured with v0.16.0, in gofast v0.15.0, on 2026-12-25):
 
-| Files | `GOGC` | One worker | 24 workers |
-|---|---|---|---|
-| 2,457 ODT (197 MB) | 100 (default) | 1.67 s, 40 MB | 0.25 s, 156 MB |
-| | 200 | 1.57 s, 54 MB | 0.21 s, 350 MB |
-| | 400 | 1.52 s, 67 MB | 0.19 s, 453 MB |
-| 1,265 ODS (87 MB) | 100 (default) | 4.79 s, 230 MB | 0.88 s, 437 MB |
-| | 200 | 4.55 s, 340 MB | 0.78 s, 629 MB |
-| | 400 | 4.44 s, 281 MB | 0.75 s, 928 MB |
+| `GOGC` | One worker | Peak | 24 workers | Peak |
+|---|---|---|---|---|
+| 100 (default) | 4.99 s | 336 MB | 1.33 s | 645 MB |
+| 200 | 4.82 s | 453 MB | 1.26 s | 810 MB |
+| 400 | 4.70 s | 531 MB | 1.24 s | 1,226 MB |
 
 ## API
 
