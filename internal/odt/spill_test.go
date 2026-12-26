@@ -6,6 +6,7 @@ import (
 	"context"
 	"image"
 	"image/png"
+	"maps"
 	"strings"
 	"testing"
 
@@ -99,9 +100,7 @@ func zipOf(t *testing.T, members map[string]string) []byte {
 	}
 	man += `</manifest:manifest>`
 	all := map[string]string{"META-INF/manifest.xml": man}
-	for k, v := range members {
-		all[k] = v
-	}
+	maps.Copy(all, members)
 	for _, name := range []string{"META-INF/manifest.xml", "content.xml", "styles.xml", "Pictures/a.png"} {
 		w, err := zw.Create(name)
 		if err != nil {

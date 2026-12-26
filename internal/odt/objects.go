@@ -942,14 +942,14 @@ func (r *reader) placeControl(c ctxt, dst *[]gofastcore.Block) {
 		return
 	}
 	ctl.used = true
-	r.controlBlocks(ctl, c.hidden, dst, false)
+	r.controlBlocks(ctl, c.hidden, dst)
 	r.controlActions(ctl, dst)
 }
 
 // controlBlocks writes a control's blocks. The value of a hidden control
 // or a password field is a form value, given with no reason; the reasons
 // are those declared for where the control stands.
-func (r *reader) controlBlocks(ctl *control, hidden gofastcore.Display, dst *[]gofastcore.Block, stored bool) {
+func (r *reader) controlBlocks(ctl *control, hidden gofastcore.Display, dst *[]gofastcore.Block) {
 	if ctl.text() != "" || len(ctl.options) > 0 {
 		r.lost(capLabel, ctl.cuts)
 	}
@@ -983,7 +983,7 @@ func (r *reader) unplacedControls() {
 			continue
 		}
 		var blocks []gofastcore.Block
-		r.controlBlocks(ctl, 0, &blocks, true)
+		r.controlBlocks(ctl, 0, &blocks)
 		for _, b := range blocks {
 			b.Attrs[gofastcore.AttrStored] = gofastcore.StoredFormField
 			b.Loc = ctl.loc

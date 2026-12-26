@@ -89,7 +89,7 @@ func (b *blake2b) compress(last bool) {
 		v[c] += v[d]
 		v[bb] = bits.RotateLeft64(v[bb]^v[c], -63)
 	}
-	for r := 0; r < 12; r++ {
+	for r := range 12 {
 		s := &sigma[r%10]
 		g(0, 4, 8, 12, m[s[0]], m[s[1]])
 		g(1, 5, 9, 13, m[s[2]], m[s[3]])

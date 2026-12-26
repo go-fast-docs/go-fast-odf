@@ -1069,9 +1069,7 @@ func (r *reader) storedMaster(name string) {
 	for _, b := range blocks {
 		if b.Attrs[gofastcore.AttrStored] == "" {
 			attrs := map[string]string{gofastcore.AttrStored: gofastcore.StoredMaster, gofastcore.AttrName: label}
-			for k, v := range b.Attrs {
-				attrs[k] = v
-			}
+			maps.Copy(attrs, b.Attrs)
 			b.Attrs = attrs
 		}
 		r.userVars = append(r.userVars, b) // charged as read

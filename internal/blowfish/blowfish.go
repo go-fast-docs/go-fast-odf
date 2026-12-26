@@ -67,7 +67,7 @@ type Cipher struct {
 	s [4][256]uint32
 }
 
-// ErrKeySize: the key is not 4 to 56 bytes.
+// ErrKeySize says that the key is not 4 to 56 bytes.
 var ErrKeySize = errors.New("blowfish: key must be 4 to 56 bytes")
 
 // New returns a Blowfish cipher for key.
@@ -84,7 +84,7 @@ func New(key []byte) (*Cipher, error) {
 	j := 0
 	for i := range c.p {
 		var w uint32
-		for k := 0; k < 4; k++ {
+		for range 4 {
 			w = w<<8 | uint32(key[j])
 			j = (j + 1) % len(key)
 		}
@@ -109,7 +109,7 @@ func (c *Cipher) f(x uint32) uint32 {
 }
 
 func (c *Cipher) encrypt(l, r uint32) (uint32, uint32) {
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		l ^= c.p[i]
 		r ^= c.f(l)
 		l, r = r, l
@@ -131,9 +131,6 @@ func (c *Cipher) decrypt(l, r uint32) (uint32, uint32) {
 	l ^= c.p[0]
 	return l, r
 }
-
-// BlockSize returns 8.
-func (c *Cipher) BlockSize() int { return BlockSize }
 
 // Encrypt encrypts the 8-byte block src into dst.
 func (c *Cipher) Encrypt(dst, src []byte) {

@@ -168,7 +168,7 @@ func TestSpreadsheetLimits(t *testing.T) {
 	// Thinly spread cells: a diagonal.
 	var sb strings.Builder
 	sb.WriteString(`<office:spreadsheet><table:table table:name="D">`)
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		sb.WriteString(`<table:table-row><table:table-cell table:number-columns-repeated="` + itoa(i) + `"/>` + cell("d") + `</table:table-row>`)
 	}
 	sb.WriteString(`</table:table></office:spreadsheet>`)

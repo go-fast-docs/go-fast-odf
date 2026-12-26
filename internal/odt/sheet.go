@@ -328,11 +328,11 @@ func (r *reader) readValidations() {
 func listOf(cond string) (string, clean.Counts) {
 	const fn = "cell-content-is-in-list("
 	var cleaned clean.Counts
-	i := strings.Index(cond, fn)
-	if i < 0 {
+	_, after, ok := strings.Cut(cond, fn)
+	if !ok {
 		return "", cleaned
 	}
-	in := clean.TrimSpace(cond[i+len(fn):])
+	in := clean.TrimSpace(after)
 	if j := strings.LastIndexByte(in, ')'); j >= 0 {
 		in = clean.TrimSpace(in[:j])
 	}

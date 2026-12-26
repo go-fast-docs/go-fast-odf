@@ -12,6 +12,7 @@ package style
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1433,7 +1434,7 @@ const (
 
 func mirrorOf(v string) uint8 {
 	m := mirrorSaid
-	for _, v := range strings.Fields(v) {
+	for v := range strings.FieldsSeq(v) {
 		switch v {
 		case "horizontal":
 			m |= mirrorAcross
@@ -1451,8 +1452,8 @@ func (set *Set) Text(sc Scope, name string, base Resolved) (eff, own Resolved) {
 	own = set.resolve(sc, "text", name, Resolved{Outline: -1})
 	chain := set.chain(sc, "text", name)
 	eff = base
-	for i := len(chain) - 1; i >= 0; i-- {
-		apply(&eff, chain[i])
+	for _, c := range slices.Backward(chain) {
+		apply(&eff, c)
 	}
 	return eff, own
 }
@@ -1463,8 +1464,8 @@ func (set *Set) resolve(sc Scope, family, name string, r Resolved) Resolved {
 		return v
 	}
 	chain := set.chain(sc, family, name)
-	for i := len(chain) - 1; i >= 0; i-- {
-		apply(&r, chain[i])
+	for _, c := range slices.Backward(chain) {
+		apply(&r, c)
 	}
 	if family == "paragraph" {
 		r.Kind = set.kindOf(sc, name)

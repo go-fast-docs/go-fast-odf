@@ -64,7 +64,7 @@ func TestDecompressionLimit(t *testing.T) {
 
 func TestTextLimit(t *testing.T) {
 	var sb strings.Builder
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		sb.WriteString("<text:p>paragraph of some length to fill the budget</text:p>")
 	}
 	data := textDoc(t, "", sb.String())

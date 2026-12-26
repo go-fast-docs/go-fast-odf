@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -534,12 +535,7 @@ func encrypted(pkg *odpkg.Package) bool {
 	if pkg.Has("content.xml") {
 		return false
 	}
-	for _, name := range pkg.Names() {
-		if pkg.Encrypted(name) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(pkg.Names(), pkg.Encrypted)
 }
 
 // stopped reports whether err is a context's error: key derivation
