@@ -2,6 +2,7 @@ package gofastodf
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -164,10 +165,8 @@ func gives(doc *gofastcore.Document, want string) bool {
 				continue
 			}
 			for _, row := range b.Table.Rows {
-				for _, c := range row {
-					if has(c) {
-						return true
-					}
+				if slices.ContainsFunc(row, has) {
+					return true
 				}
 			}
 			for _, d := range b.Table.Cells {

@@ -50,9 +50,7 @@ func TestWindowsReusedConcurrently(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for g := range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for k := range 20 * len(files) {
 				i := (k*7 + g) % len(files)
 				if got := read(files[i]); got != want[i] {
@@ -60,7 +58,7 @@ func TestWindowsReusedConcurrently(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

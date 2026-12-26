@@ -12,7 +12,6 @@ import (
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/order"
 	"github.com/go-fast-docs/go-fast-core/picture"
-	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/ns"
 	"github.com/go-fast-docs/go-fast-odf/internal/style"
 )
@@ -26,22 +25,22 @@ import (
 // ok is false for an element that gives no place (a group, whose box is
 // its shapes').
 func (r *reader) shapeBox() (gofastcore.Rect, bool) {
-	w, _ := r.coord(ns.SVG, "width")
-	h, _ := r.coord(ns.SVG, "height")
+	w, _ := r.coord("width")
+	h, _ := r.coord("height")
 	if t, ok := r.s.Attr(ns.Draw, "transform"); ok {
 		if m, ok := parseTransform(string(t)); ok {
 			return m.bounds(w, h), true
 		}
 	}
-	x, okx := r.coord(ns.SVG, "x")
-	y, oky := r.coord(ns.SVG, "y")
+	x, okx := r.coord("x")
+	y, oky := r.coord("y")
 	if okx || oky {
 		return rect(x, y, x+w, y+h), true
 	}
-	x1, ok1 := r.coord(ns.SVG, "x1")
-	y1, ok2 := r.coord(ns.SVG, "y1")
-	x2, ok3 := r.coord(ns.SVG, "x2")
-	y2, ok4 := r.coord(ns.SVG, "y2")
+	x1, ok1 := r.coord("x1")
+	y1, ok2 := r.coord("y1")
+	x2, ok3 := r.coord("x2")
+	y2, ok4 := r.coord("y2")
 	if ok1 || ok2 || ok3 || ok4 {
 		return rect(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)), true
 	}
@@ -199,9 +198,9 @@ func resolution(head []byte) (across, down float64) {
 	return across, down
 }
 
-// coord reads a coordinate or length attribute in points.
-func (r *reader) coord(space xmlscan.Space, local string) (float64, bool) {
-	v, ok := r.s.Attr(space, local)
+// coord reads a coordinate or length attribute (svg:) in points.
+func (r *reader) coord(local string) (float64, bool) {
+	v, ok := r.s.Attr(ns.SVG, local)
 	if !ok {
 		return 0, false
 	}

@@ -52,7 +52,7 @@ func stopped(ctx context.Context) error {
 	return nil
 }
 
-// ErrParams: the parameters are outside what RFC 9106 allows.
+// ErrParams says that the parameters are outside what RFC 9106 allows.
 var ErrParams = errors.New("argon2: parameters out of range")
 
 // IDKey derives a key of keyLen bytes with Argon2id: time passes over
@@ -86,9 +86,9 @@ func IDKeyContext(ctx context.Context, password, salt, secret, ad []byte, time, 
 
 	var in [72]byte
 	copy(in[:64], h0)
-	for l := uint32(0); l < lanes; l++ {
+	for l := range lanes {
 		binary.LittleEndian.PutUint32(in[68:], l)
-		for j := uint32(0); j < 2; j++ {
+		for j := range uint32(2) {
 			binary.LittleEndian.PutUint32(in[64:], j)
 			buf := hashLong(in[:], 1024)
 			b := B.at(l*q + j)
@@ -98,9 +98,9 @@ func IDKeyContext(ctx context.Context, password, salt, secret, ad []byte, time, 
 		}
 	}
 
-	for n := uint32(0); n < time; n++ {
-		for slice := uint32(0); slice < syncPts; slice++ {
-			for lane := uint32(0); lane < lanes; lane++ {
+	for n := range time {
+		for slice := range uint32(syncPts) {
+			for lane := range lanes {
 				if err := segment(ctx, B, n, slice, lane, lanes, q, seg, m, time); err != nil {
 					return nil, err
 				}
@@ -109,7 +109,7 @@ func IDKeyContext(ctx context.Context, password, salt, secret, ad []byte, time, 
 	}
 
 	var c block
-	for l := uint32(0); l < lanes; l++ {
+	for l := range lanes {
 		last := B.at(l*q + q - 1)
 		for k := range c {
 			c[k] ^= last[k]
