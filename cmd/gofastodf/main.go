@@ -130,7 +130,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		maxCells = flags.Int64("max-cells", 0, "table cells kept from a document (0: the default, 20 million; -1: no limit)")
 		maxBytes = flags.Int64("max-decoded-bytes", 0, "decompressed bytes read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit)")
 		maxText  = flags.Int64("max-text-bytes", 0, "bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB and 8 times the size of the file; -1: no limit)")
-		timeout  = flags.Duration("timeout", defaultTimeout, timeoutHelp)
+		timeout  = gofastcore.AddTimeoutFlag(flags, "")
 		quiet    = flags.Bool("quiet", false, "say nothing about files that were read; failures are still reported")
 		version  = flags.Bool("version", false, "print the version and exit")
 	)
@@ -271,7 +271,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		o := opts
 		o.Name = filepath.Base(path)
-		fctx, timed := startFile(ctx, *timeout)
+		fctx, timed := gofastcore.StartFile(ctx, *timeout, 0)
 		doc, err := extractor.ExtractFile(fctx, path, &o)
 		err = timed(err)
 		if err == nil {

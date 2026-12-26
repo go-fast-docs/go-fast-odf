@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/input"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-odf/internal/meta"
@@ -185,13 +186,13 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 	if r == nil {
 		return nil, fmt.Errorf("gofastodf: no input to read: %w", gofastcore.ErrMalformed)
 	}
-	in := &input{r: r}
+	in := input.New("gofastodf", r)
 	doc, err := e.extract(ctx, in, size, opts)
-	return doc, in.explain(ctx, err)
+	return doc, in.Explain(ctx, err)
 }
 
 // extract is Extract, of an input there is.
-func (e *Extractor) extract(ctx context.Context, r *input, size int64, opts *gofastcore.Options) (*gofastcore.Document, error) {
+func (e *Extractor) extract(ctx context.Context, r *input.Reader, size int64, opts *gofastcore.Options) (*gofastcore.Document, error) {
 	var o gofastcore.Options
 	if opts != nil {
 		o = *opts
