@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package ns numbers the XML namespaces of OpenDocument for xmlscan.
 package ns
 

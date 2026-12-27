@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package argon2 implements Argon2id (RFC 9106, version 0x13) and the
 // BLAKE2b it is built on (RFC 7693), for deriving the keys of encrypted
 // OpenDocument packages. It is written from the RFCs and checked against
