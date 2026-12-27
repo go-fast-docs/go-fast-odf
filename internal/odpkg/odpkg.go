@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package odpkg reads the container of an OpenDocument file: a zip archive
 // holding a mimetype member, a manifest (META-INF/manifest.xml) that lists
 // the members with their media types and, for an encrypted file, how each

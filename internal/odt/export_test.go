@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 package odt
 
 // SetSpillLen sets how many blocks a text document's body holds before

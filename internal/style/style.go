@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package style reads the styles of an OpenDocument file (styles.xml and
 // the automatic styles of each stream) as far as the extractor needs them:
 // outline levels, list styles, the "Horizontal Line" style, what the file declares

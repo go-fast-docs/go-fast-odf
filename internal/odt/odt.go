@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package odt reads the body of an OpenDocument document into parts and
 // blocks: a text document (office:text) as one body part of headings,
 // paragraphs, lists, tables, frames and text boxes in reading order,

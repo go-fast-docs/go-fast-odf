@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package gofastodf extracts OpenDocument files into the shared document
 // model of go-fast-core (github.com/go-fast-docs/go-fast-core). It uses the
 // standard library and go-fast-core only.

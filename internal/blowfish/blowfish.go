@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package blowfish implements the Blowfish block cipher (Schneier, 1993)
 // and its 64-bit CFB mode, for the encrypted packages of ODF 1.0 and 1.1.
 //

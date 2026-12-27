@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Command gofastodf extracts OpenDocument files (odt, ods, odp, odg and
 // the flat fodt, fods, fodp, fodg) into the shared document model of the go-fast
 // libraries and prints them as JSON, Markdown or plain text.

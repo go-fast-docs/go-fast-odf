@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package num parses the numbers of attributes, most of which are absent:
 // an absent or empty one fails without the error value strconv makes
 // for each failure.
