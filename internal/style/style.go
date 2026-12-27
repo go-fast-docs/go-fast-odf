@@ -151,6 +151,7 @@ const (
 	KindTitle
 	KindSubtitle
 	KindQuote
+	KindCaption
 	KindCode
 	KindBreak
 	KindHeading // heading of level 1; KindHeading+n-1 of level n, to 10
@@ -174,6 +175,8 @@ func kindOfStyle(name string) Kind {
 		return KindSubtitle
 	case k.Kind == gofastcore.KindQuote:
 		return KindQuote
+	case k.Kind == gofastcore.KindCaption:
+		return KindCaption
 	case k.Kind == gofastcore.KindCode:
 		return KindCode
 	case k.Kind == gofastcore.KindThematicBreak:
@@ -194,6 +197,8 @@ func (k Kind) StyleKind() (gofastcore.StyleKind, bool) {
 		return gofastcore.StyleKind{Kind: gofastcore.KindHeading, Level: 2, Style: gofastcore.StyleSubtitle}, true
 	case k == KindQuote:
 		return gofastcore.StyleKind{Kind: gofastcore.KindQuote, Level: 1}, true
+	case k == KindCaption:
+		return gofastcore.StyleKind{Kind: gofastcore.KindCaption}, true
 	case k == KindCode:
 		return gofastcore.StyleKind{Kind: gofastcore.KindCode}, true
 	case k == KindBreak:
