@@ -1204,8 +1204,9 @@ func (r *reader) freePara(p *para) {
 // styleKind gives a paragraph the kind its paragraph style declares by
 // its name, as go-fast-core's KindOfStyle reads it for every library:
 // Title a heading of level 1 with Attrs["style"] "title", Subtitle one
-// of level 2 with "subtitle", Quotations and the like a quote, Preformatted
-// Text and the like code. A heading style ("Heading 1") on a text:p
+// of level 2 with "subtitle", Quotations and the like a quote, Caption (and
+// LibreOffice's Figure, Table and the others based on it) a caption,
+// Preformatted Text and the like code. A heading style ("Heading 1") on a text:p
 // declares nothing: OpenDocument writes a heading as text:h, and
 // LibreOffice writes a paragraph of a heading style as text:p only once
 // its outline level is taken away.
@@ -1216,6 +1217,8 @@ func styleKind(b *gofastcore.Block, k gofastcore.StyleKind) {
 		b.Attrs = map[string]string{gofastcore.AttrStyle: k.Style}
 	case k.Kind == gofastcore.KindQuote:
 		b.Kind, b.Level = gofastcore.KindQuote, max(k.Level, 1)
+	case k.Kind == gofastcore.KindCaption:
+		b.Kind = gofastcore.KindCaption
 	case k.Kind == gofastcore.KindCode:
 		b.Kind = gofastcore.KindCode
 	}

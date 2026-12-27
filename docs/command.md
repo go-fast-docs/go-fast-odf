@@ -8,7 +8,7 @@
 gofastodf [flags] file-or-directory...
   -format json|markdown|html|text   -parts 2-5   -images meta|data|files|none  -images-dir DIR   -password P
   -spans  -cells  -rounded  -unused-masters  -furniture  -stored[=kinds]  -part-markers  -loc-markers  -fragment  -children[=separate]
-  -exclude-display[=reasons]  -emphasis=false
+  -exclude-display[=reasons]  -exclude-notes[=kinds]  -emphasis=false
   -max-cells N  -max-decoded-bytes N  -max-text-bytes N  -timeout D  -o file  -quiet  -version
 ```
 
@@ -32,5 +32,6 @@ The render flags are the series' shared ones (go-fast-core's documentation, "Com
 | `-children` (default true) | include embedded documents, each after a line naming it (`[child 1: Object 1]`); `-children=false` leaves them out; `-children=separate` writes each, at any depth and in every format (JSON too), as a document of its own after its parent, its `source.origin` saying where it stands (with one input, the JSON is then one line per document) |
 | `-emphasis` (default true) | in Markdown and HTML, write bold, italic, struck out, code, superscript and subscript text as such, and in Markdown escape the characters of the text that would be read as markup within a line; `-emphasis=false` leaves both out and keeps the links |
 | `-exclude-display[=reasons]` | leave out what the file declares not displayed: all of it (`-exclude-display`, `=true`, `=all`), or only those reasons (`=hidden`, `=no_ink`, `=hidden,no_ink`; comma or `+`); `=false` or `=` is off; any other value, `unknown` included, is an error |
+| `-exclude-notes[=kinds]` | in Markdown, HTML and text, leave out notes: comments, text that tracked changes removed, speaker's notes and the rest, or only the kinds named (`=comment,deletion`); JSON always has everything |
 
 `-spans` reports bold, italic and the like, and links, as spans; it is on for Markdown and HTML, which write them, unless `-spans=false` is given. `-images files` saves the pictures to files, which Markdown, HTML and JSON (`src`) link to: in the folder `-images-dir` names, which stands for `-images files`, or beside the output, `report.images` for `-o report.md`. A picture has one file, named after its bytes, and nothing in the folder is ever replaced (go-fast-core's documentation, Images). A picture with no file and no address of the web is the comment `<!-- image -->` in Markdown, with its alternative text on the next line, as a link where the picture stands in one.
