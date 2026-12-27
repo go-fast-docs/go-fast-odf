@@ -351,7 +351,7 @@ func (e *Extractor) extract(ctx context.Context, r *input.Reader, size int64, op
 		return nil, wrap(err)
 	}
 	// What the bounds of the XML scanner cut, over every stream read, in
-	// one warning: core's README asks that any such cut be said. So are
+	// one warning: core's documentation asks that any such cut be said. So are
 	// the document type declarations with an internal subset it passed
 	// over unread (one out of place: inside or after the root element, or
 	// after another) and what it read past that breaks a rule of XML,
