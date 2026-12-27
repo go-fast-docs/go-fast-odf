@@ -11,8 +11,8 @@
 // to standard error, and the exit status is 1 if any input could not be
 // read.
 //
-// Its shape follows go-fast-ooxml's command gofastooxml (same author, MIT
-// License).
+// Its shape follows go-fast-ooxml's command gofastooxml (same author and
+// licence).
 package main
 
 import (
