@@ -33,7 +33,7 @@ func slideWithTable(tableFrame string) string {
 // checkSlideTable checks the slide of slideWithTable: a table block with
 // the table's cells, name, header row and merge, at the frame's place in
 // the reading order. The table is not furniture and not the title: it
-// keeps its kind, as the README says of the tables of a master page.
+// keeps its kind, as docs/presentations.md says of the tables of a master page.
 func checkSlideTable(t *testing.T, doc *gofastcore.Document) {
 	t.Helper()
 	if len(doc.Parts) != 1 || doc.Parts[0].Kind != gofastcore.PartSlide || doc.Parts[0].Name != "Menu" {

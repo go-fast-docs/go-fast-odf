@@ -550,7 +550,7 @@ func (r *reader) finish(part *gofastcore.Part, what string) {
 // (warning) where it holds pictures alone, pics of them, and part.no_text
 // (info: nothing is missing from the output) where it holds nothing. A
 // picture's alternative text is the picture's, not text of the part, as
-// core's README has it and as go-fast-ooxml and go-fast-msbin decide it:
+// core's documentation has it and as go-fast-ooxml and go-fast-msbin decide it:
 // a part of pictures alone has part.image_only whether they have
 // alternative text or not, and the same with every Options.Images. A
 // part holds pictures alone when it has a picture (pics, counted whether

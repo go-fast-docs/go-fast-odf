@@ -217,8 +217,7 @@ func TestMasterSpansOnSlidesThatHideIt(t *testing.T) {
 }
 
 // What the event handlers of a frame on a notes page would run follows
-// the frame's notes, as a slide's frame's does and as the README has
-// it; it was in the stored part.
+// the frame's notes, as a slide's frame's does and as docs/presentations.md has it; it was in the stored part.
 func TestNotesFrameActions(t *testing.T) {
 	const ev = `<office:event-listeners><presentation:event-listener` + atScript + ` script:event-name="dom:click" presentation:action="next-page"/></office:event-listeners>`
 	body := `<office:presentation><draw:page><draw:frame svg:x="1cm" svg:y="5cm" svg:width="20cm" svg:height="5cm"><draw:text-box><text:p>One</text:p></draw:text-box></draw:frame>` +

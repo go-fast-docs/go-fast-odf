@@ -644,7 +644,7 @@ var signatureAttrs = []string{"suggested-signer-name", "suggested-signer-title",
 // attribute, named name. As every attribute note, it sets no display
 // reason of its own and carries those the file declares for the element
 // the attribute is on, here the frame (c.hidden: a frame not displayed, a
-// hidden layer, section or text), as core's README has it.
+// hidden layer, section or text), as core's documentation has it.
 func (r *reader) attrNote(c ctxt, dst *[]gofastcore.Block, space xmlscan.Space, local, name string) {
 	v, _ := r.s.Attr(space, local)
 	text := r.plain(v)
